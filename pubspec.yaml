@@ -1,0 +1,24 @@
+name: oyudent_warehouse
+description: Oyudent warehouse management for desktop and mobile browsers.
+publish_to: none
+version: 1.1.0+2
+environment:
+  sdk: ^3.13.2
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  cupertino_icons: ^1.0.9
+  file_picker: ^10.3.3
+  archive: ^3.6.1
+  xml: ^7.0.1
+  http: ^1.5.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  assets:
+    - assets/warehouse_labels/
+    - assets/oyudent-excel.html
+  uses-material-design: true

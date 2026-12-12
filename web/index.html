@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="mn"><head>
+  <base href="$FLUTTER_BASE_HREF">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#176568">
+  <title>Oyudent Warehouse</title>
+  <link rel="stylesheet" href="camera.css">
+  <script defer src="vendor/zxing/library-0.21.3.min.js"></script>
+  <script defer src="camera.js"></script>
+</head><body>
+  <dialog id="camera-dialog" aria-labelledby="camera-title">
+    <h2 id="camera-title">Баркод / QR уншуулах</h2>
+    <video muted autoplay playsinline hidden></video>
+    <p role="status" aria-live="polite"></p>
+    <button type="button">Хаах</button>
+  </dialog>
+  <script src="flutter_bootstrap.js" async></script></body></html>
