@@ -375,6 +375,7 @@ class _IncomingInvoicesPageState extends State<IncomingInvoicesPage> {
 }
 
 class _IncomingLine {
+  String? shelfId;
   String? sourceName;
   String sourcePrice = '', pieces = '1';
   bool pricePerPiece = false;
@@ -747,6 +748,13 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
         productId: line.productId!,
         variantId: line.variantId!,
         warehouseId: line.warehouseId!,
+        placements: [
+          if (line.shelfId != null && line.matchingStockId == null)
+            {
+              'location_id': line.shelfId,
+              'quantity': line.quantity.text.trim(),
+            },
+        ],
         quantity: num.parse(line.quantity.text.trim()),
         unitCost: num.tryParse(line.unitCost.text) ?? 0,
         netPrice: num.tryParse(line.netPrice.text) ?? 0,
@@ -1036,8 +1044,34 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
                       child: Text(_label(w), overflow: TextOverflow.ellipsis),
                     ),
                 ],
-                onChanged: (v) => setState(() => line.warehouseId = v),
+                onChanged: (v) => setState(() {
+                  line.warehouseId = v;
+                  line.shelfId = null;
+                }),
               ),
+              if (line.matchingStockId == null && line.warehouseId != null)
+                _ReferenceDropdown(
+                  initialValue: line.shelfId ?? '-',
+                  decoration: const InputDecoration(labelText: 'Тавиур'),
+                  items: [
+                    const DropdownMenuItem(
+                      value: '-',
+                      child: Text('Оноогоогүй'),
+                    ),
+                    for (final p
+                        in (warehouses
+                                    .where((w) => _id(w) == line.warehouseId)
+                                    .firstOrNull?['locations'] ??
+                                [])
+                            as List)
+                      DropdownMenuItem(
+                        value: p['id'] as String,
+                        child: Text(p['code']),
+                      ),
+                  ],
+                  onChanged: (v) =>
+                      setState(() => line.shelfId = v == '-' ? null : v),
+                ),
             ],
           ),
           _ProductFields(

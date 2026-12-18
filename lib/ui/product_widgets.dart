@@ -13,6 +13,7 @@ String _optionDescription(Product p) {
     row['weight'],
     row['unit_name'],
     row['warehouse_name'],
+    row['shelf_label'],
     if (p.barcode.isNotEmpty) p.barcode,
     if (receiptBatchNumber(row).isNotEmpty) 'Лот: ${receiptBatchNumber(row)}',
     if (row['expiration_date'] != null)
@@ -109,6 +110,7 @@ class _StockOptionsState extends State<_StockOptions> {
         row?['invoice_number'] ?? (row == null ? null : _orderInvoiceId(row));
     final detail = [
       if (showWarehouse) warehouseLabel(p),
+      if (row?['shelf_label'] != null) row!['shelf_label'],
       if (lot.isNotEmpty) 'Лот: $lot',
       if (row?['expiration_date'] != null)
         'Дуусах: ${_displayApiDate(row?['expiration_date'])}',

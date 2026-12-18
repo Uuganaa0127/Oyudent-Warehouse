@@ -42,6 +42,7 @@ class Product {
       source['barcode'],
       source['scope'],
       source['warehouse_name'],
+      source['shelf_label'],
       source['invoice_number'],
       source['batch_number'],
       source['lot_no'],
@@ -99,6 +100,7 @@ class Product {
       size,
       unit,
       warehouse,
+      (stock["shelf_label"] ?? "").toString(),
     ].where((part) => part.trim().isNotEmpty).join(' · ');
     final quantity = num.tryParse('${stock['quantity']}') ?? 0;
     return Product(

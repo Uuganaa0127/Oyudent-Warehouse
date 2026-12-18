@@ -1,0 +1,662 @@
+part of '../main.dart';
+
+typedef _ShelfRow = Map<String, dynamic>;
+
+class ShelfPage extends StatefulWidget {
+  const ShelfPage({
+    super.key,
+    required this.api,
+    required this.branch,
+    this.count = false,
+    this.history = false,
+  });
+  final OyudentApi api;
+  final String branch;
+  final bool count, history;
+  @override
+  State<ShelfPage> createState() => _ShelfPageState();
+}
+
+class _ShelfPageState extends State<ShelfPage> {
+  final search = TextEditingController();
+  List<_ShelfRow> places = [], warehouses = [], rows = [], history = [];
+  String warehouse = '', location = '', error = '';
+  bool loading = true, saving = false;
+  late bool log = widget.history;
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
+
+  Future<void> load() async {
+    setState(() {
+      loading = true;
+      error = '';
+    });
+    try {
+      final data =
+          (await widget.api.get(
+                '/warehouse/locations?branch_id=${widget.branch}',
+              ))['data']
+              as Map;
+      if (!mounted) return;
+      places = List<_ShelfRow>.from(data['locations']);
+      warehouses = List<_ShelfRow>.from(data['warehouses']);
+      rows = List<_ShelfRow>.from(data['rows']);
+      history = List<_ShelfRow>.from(data['history']);
+    } catch (e) {
+      error = e.toString();
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<void> save(_ShelfRow body) async {
+    if (saving) return;
+    setState(() => saving = true);
+    try {
+      await widget.api.post('/warehouse/locations', body);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Хадгаллаа')));
+      await load();
+    } catch (e) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  List<_ShelfRow> options(String w) =>
+      places.where((p) => w.isEmpty || p['warehouse_id'] == w).toList();
+  String name(dynamic id) =>
+      warehouses.where((w) => w['id'] == id).firstOrNull?['name'] ?? '';
+  Future<void> edit([_ShelfRow? p]) async {
+    var w = p?['warehouse_id'] ?? warehouse;
+    String code = p?['code'] ?? '';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, refresh) => AlertDialog(
+          title: Text(p == null ? 'Тавиур нэмэх' : 'Код засах'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: w == '' ? null : w,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Агуулах'),
+                items: [
+                  for (final v in warehouses)
+                    DropdownMenuItem(
+                      value: v['id'] as String,
+                      child: Text(v['name']),
+                    ),
+                ],
+                onChanged: p != null ? null : (v) => refresh(() => w = v),
+              ),
+              TextFormField(
+                initialValue: code,
+                maxLength: 64,
+                decoration: const InputDecoration(
+                  labelText: 'Тавиурын код',
+                  hintText: 'A-01',
+                ),
+                onChanged: (v) => refresh(() => code = v.trim()),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Цуцлах'),
+            ),
+            FilledButton(
+              onPressed: w == '' || code.isEmpty
+                  ? null
+                  : () => Navigator.pop(ctx, true),
+              child: const Text('Хадгалах'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok == true && mounted)
+      await save({
+        'kind': 'save',
+        'warehouse_id': w,
+        'code': code,
+        if (p != null) 'id': p['id'],
+      });
+  }
+
+  Future<void> action(_ShelfRow r, bool count) async {
+    String? dest;
+    String qty = '';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, refresh) {
+          final n = num.tryParse(qty);
+          final valid =
+              n != null &&
+              n.isFinite &&
+              (count
+                  ? n >= 0
+                  : dest != null && n > 0 && n <= num.parse(r['qty']));
+          return AlertDialog(
+            title: Text(count ? 'Тооллого бүртгэх' : 'Байршил шилжүүлэх'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    "${r['product']} · ${r['warehouse']} · ${r['code'] ?? 'Оноогоогүй'} · ${r['qty']} ш",
+                  ),
+                  if (!count)
+                    DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Хүлээн авах тавиур',
+                      ),
+                      items: [
+                        if (r['location_id'] != null)
+                          const DropdownMenuItem(
+                            value: '',
+                            child: Text('Оноогоогүй'),
+                          ),
+                        for (final p in options(r['warehouse_id']))
+                          if (p['id'] != r['location_id'])
+                            DropdownMenuItem(
+                              value: p['id'] as String,
+                              child: Text(p['code']),
+                            ),
+                      ],
+                      onChanged: (v) => refresh(() => dest = v),
+                    ),
+                  TextField(
+                    key: const Key('shelf-qty'),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: InputDecoration(
+                      labelText: count ? 'Тоолсон хэмжээ' : 'Шилжүүлэх хэмжээ',
+                    ),
+                    onChanged: (v) => refresh(() => qty = v.trim()),
+                  ),
+                  if (count)
+                    const Text(
+                      'Зөрүүг түүхэнд бүртгэнэ. Үлдэгдэл өөрчлөгдөхгүй.',
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Цуцлах'),
+              ),
+              FilledButton(
+                onPressed: valid ? () => Navigator.pop(ctx, true) : null,
+                child: const Text('Хадгалах'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (ok == true && mounted)
+      await save({
+        'kind': count ? 'count' : 'move',
+        'stock_id': r['stock_id'],
+        'from_id': r['location_id'],
+        'to_id': dest == '' ? null : dest,
+        'quantity': qty,
+        'expected': r['qty'],
+      });
+  }
+
+  Future<void> pickOrder() async {
+    setState(() => saving = true);
+    try {
+      final list = await widget.api.get(
+        '/order/list?no_paginate=1&sort=-created_at,-id&status_code=ORDER_STATUS_PENDING&branch_id=${widget.branch}',
+      );
+      if (!mounted) return;
+      final pending = _asMapList(list)
+          .where(
+            (r) =>
+                r['branch_id'] == widget.branch &&
+                r['status_code'] == 'ORDER_STATUS_PENDING',
+          )
+          .toList();
+      final order = await showDialog<_ShelfRow>(
+        context: context,
+        builder: (ctx) => SimpleDialog(
+          title: const Text('Бэлтгэх захиалга'),
+          children: [
+            if (pending.isEmpty)
+              const ListTile(title: Text('Хүлээгдэж буй захиалга алга')),
+            for (final o in pending)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(ctx, o),
+                child: Text(
+                  "${o['invoice_number']} · ${o['company_name'] ?? ''}",
+                ),
+              ),
+          ],
+        ),
+      );
+      if (order == null || !mounted) return;
+      final detail = await widget.api.orderDetails(order['id']);
+      if (detail['branch_id'] != widget.branch ||
+          detail['status_code'] != 'ORDER_STATUS_PENDING')
+        throw const FormatException('Захиалга өөрчлөгдсөн байна.');
+      if (!mounted) return;
+      await load();
+      if (!mounted || error.isNotEmpty) return;
+      final plan = shelfPickPlan(rows, _asMapList(detail['items']));
+      final checked = <int>{};
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, refresh) => AlertDialog(
+            title: Text("Бэлтгэх · ${order['invoice_number']}"),
+            content: SizedBox(
+              width: 520,
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  const Text(
+                    'FIFO санал · Бараа нөөцлөхгүй. Чагтлахад зарлага үүсэхгүй.',
+                  ),
+                  for (final (i, r) in plan.indexed)
+                    CheckboxListTile(
+                      value: checked.contains(i),
+                      onChanged: r['missing'] == true
+                          ? null
+                          : (v) => refresh(() {
+                              if (v == true) {
+                                checked.add(i);
+                              } else {
+                                checked.remove(i);
+                              }
+                            }),
+                      title: Text(
+                        "${r['warehouse']} · ${r['code'] ?? 'Оноогоогүй'} · ${r['take']} ш",
+                      ),
+                      subtitle: Text(
+                        [
+                          r['product'],
+                          r['batch_number'],
+                          if (r['expiration_date'] != null &&
+                              !r['expiration_date'].toString().startsWith(
+                                '0001',
+                              ))
+                            _displayApiDate(r['expiration_date']),
+                          r['warning'],
+                        ].whereType<String>().join(' · '),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Хаах'),
+              ),
+            ],
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  void scan(String value) {
+    final p = places.where((p) => p['id'] == value.trim()).firstOrNull;
+    setState(() {
+      if (p != null) {
+        warehouse = p['warehouse_id'];
+        location = p['id'];
+        search.clear();
+        log = false;
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = places.where((p) => p['id'] == location).firstOrNull;
+    final q = search.text.trim().toLowerCase();
+    final list = (log ? history : rows)
+        .where(
+          (r) =>
+              (warehouse == '' || warehouse == r['warehouse_id']) &&
+              (location == '' ||
+                  (log
+                      ? (r['source'] == selected?['code'] ||
+                            r['destination'] == selected?['code'])
+                      : (r['location_id'] ?? '-') == location)) &&
+              [
+                r['product'],
+                r['barcode'],
+                r['sku'],
+                r['batch_number'],
+                r['code'],
+                r['warehouse'],
+                r['source'],
+                r['destination'],
+              ].join(' ').toLowerCase().contains(q),
+        )
+        .toList();
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.count ? 'Тавиурын тооллого' : 'Тавиурын байршил'),
+        actions: [
+          IconButton(
+            tooltip: "Захиалга бэлтгэх",
+            icon: const Icon(Icons.checklist),
+            onPressed: loading || saving ? null : pickOrder,
+          ),
+          IconButton(
+            onPressed: loading || saving ? null : load,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: loading
+          ? const Center(child: CircularProgressIndicator())
+          : error != ''
+          ? Center(child: Text(error))
+          : AbsorbPointer(
+              absorbing: saving,
+              child: CustomScrollView(
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        children: [
+                          Wrap(
+                            spacing: 12,
+                            runSpacing: 10,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              SizedBox(
+                                width: 220,
+                                child: DropdownButtonFormField<String>(
+                                  key: ValueKey('w$warehouse'),
+                                  initialValue: warehouse,
+                                  isExpanded: true,
+                                  items: [
+                                    const DropdownMenuItem(
+                                      value: '',
+                                      child: Text('Бүх агуулах'),
+                                    ),
+                                    for (final w in warehouses)
+                                      DropdownMenuItem(
+                                        value: w['id'] as String,
+                                        child: Text(w['name']),
+                                      ),
+                                  ],
+                                  onChanged: (v) => setState(() {
+                                    warehouse = v!;
+                                    location = '';
+                                  }),
+                                ),
+                              ),
+                              SizedBox(
+                                width: 240,
+                                child: DropdownButtonFormField<String>(
+                                  key: ValueKey('l$location'),
+                                  initialValue: location,
+                                  isExpanded: true,
+                                  items: [
+                                    const DropdownMenuItem(
+                                      value: '',
+                                      child: Text('Бүх тавиур'),
+                                    ),
+                                    if (!log)
+                                      const DropdownMenuItem(
+                                        value: '-',
+                                        child: Text('Оноогоогүй'),
+                                      ),
+                                    for (final p in options(warehouse))
+                                      DropdownMenuItem(
+                                        value: p['id'] as String,
+                                        child: Text(
+                                          "${name(p['warehouse_id'])} · ${p['code']}",
+                                        ),
+                                      ),
+                                  ],
+                                  onChanged: (v) => setState(() {
+                                    location = v!;
+                                    if (v != '' && v != '-')
+                                      warehouse = places.firstWhere(
+                                        (p) => p['id'] == v,
+                                      )['warehouse_id'];
+                                  }),
+                                ),
+                              ),
+                              FilledButton.icon(
+                                onPressed: () => edit(),
+                                icon: const Icon(Icons.add),
+                                label: const Text('Тавиур'),
+                              ),
+                              if (selected != null) ...[
+                                IconButton(
+                                  tooltip: 'Засах',
+                                  onPressed: () => edit(selected),
+                                  icon: const Icon(Icons.edit),
+                                ),
+                                if (kIsWeb)
+                                  TextButton.icon(
+                                    onPressed: () {
+                                      if (!printShelf(
+                                        location,
+                                        "${name(warehouse)} · ${selected['code']}",
+                                      ))
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                              const SnackBar(
+                                                content: Text(
+                                                  'Шинэ цонх нээх эрх өгнө үү.',
+                                                ),
+                                              ),
+                                            );
+                                    },
+                                    icon: const Icon(Icons.print),
+                                    label: const Text('QR хэвлэх'),
+                                  ),
+                              ],
+                              TextButton.icon(
+                                onPressed: () => setState(() {
+                                  log = !log;
+                                  if (location == '-') location = '';
+                                }),
+                                icon: const Icon(Icons.history),
+                                label: Text(log ? 'Үлдэгдэл' : 'Түүх · 200'),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: search,
+                            onChanged: scan,
+                            decoration: InputDecoration(
+                              labelText: 'Бараа, баркод, лот, тавиур',
+                              prefixIcon: const Icon(Icons.search),
+                              suffixIcon: cameraScanAvailable
+                                  ? IconButton(
+                                      icon: const Icon(Icons.qr_code_scanner),
+                                      onPressed: () async {
+                                        final v = await scanCameraCode();
+                                        if (mounted && v != null) {
+                                          search.text = v;
+                                          scan(v);
+                                        }
+                                      },
+                                    )
+                                  : null,
+                            ),
+                          ),
+                          if (saving) const LinearProgressIndicator(),
+                          if (list.isEmpty)
+                            const Padding(
+                              padding: EdgeInsets.all(24),
+                              child: Text('Мөр олдсонгүй'),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  SliverList.builder(
+                    itemCount: list.length,
+                    itemBuilder: (ctx, i) {
+                      final r = list[i];
+                      final subtitle = [
+                        r['branch'],
+                        r['warehouse'],
+                        r['sku'],
+                        r['batch_number'],
+                        if (r['expiration_date'] != null &&
+                            !r['expiration_date'].toString().startsWith('0001'))
+                          _displayApiDate(r['expiration_date']),
+                      ].where((v) => v != null && v != '').join(' · ');
+                      if (log)
+                        return ListTile(
+                          title: Text(
+                            "${r['product']} · ${r['source'] ?? '—'} → ${r['destination'] ?? '—'} · ${r['quantity']}",
+                          ),
+                          subtitle: Text(
+                            "$subtitle · ${_displayApiDate(r['created_at'])} · ${r['kind'] == 'count'
+                                ? 'Тооллого · бүртгэлд ${r['expected']}'
+                                : r['kind'] == 'out'
+                                ? 'Хасалт'
+                                : 'Шилжилт'}",
+                          ),
+                        );
+                      return Card(
+                        margin: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 4,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    "${r['code'] ?? 'Оноогоогүй'}  ·  ${r['qty']} ш",
+                                    style: const TextStyle(
+                                      color: green,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  Text("${r['product']}"),
+                                  Text(subtitle),
+                                ],
+                              ),
+                              Wrap(
+                                children: [
+                                  if (r['location_id'] != null)
+                                    TextButton(
+                                      onPressed: () => action(r, true),
+                                      child: const Text('Тоолох'),
+                                    ),
+                                  if (num.parse(r['qty']) > 0)
+                                    OutlinedButton(
+                                      onPressed: () => action(r, false),
+                                      child: const Text('Шилжүүлэх'),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+    );
+  }
+}
+
+// Quantities use the ledger's three decimal places, including split lines.
+List<_ShelfRow> shelfPickPlan(List<_ShelfRow> rows, List<_ShelfRow> items) {
+  int units(dynamic q) => (num.parse('$q') * 1000).round();
+  String expiry(_ShelfRow r) {
+    final d = r['expiration_date']?.toString() ?? '';
+    return d.isEmpty || d.startsWith('0001') ? '9999' : d;
+  }
+
+  final stock = [
+    for (final r in rows)
+      if (units(r['qty']) > 0) {...r, 'left': units(r['qty'])},
+  ]..sort((a, b) => (a['pick_rank'] as int).compareTo(b['pick_rank']));
+  final plan = <_ShelfRow>[];
+  for (final item in items) {
+    var need = units(item['quantity']);
+    final eligible = stock
+        .where(
+          (r) =>
+              r['variant_id'] == item['variant_id'] &&
+              r['warehouse_id'] == item['warehouse_id'] &&
+              r['left'] > 0,
+        )
+        .toList();
+    if (eligible.isNotEmpty) {
+      final first = eligible.reduce(
+        (a, b) => expiry(a).compareTo(expiry(b)) <= 0 ? a : b,
+      );
+      for (final r in eligible) {
+        if (need <= 0) break;
+        final take = math.min(need, r['left'] as int);
+        plan.add({
+          ...r,
+          'take': take / 1000,
+          if (expiry(first).compareTo(expiry(r)) < 0)
+            'warning':
+                "Түрүүлж дуусах лот · ${first['batch_number']} · ${first['code'] ?? 'Оноогоогүй'}",
+        });
+        r['left'] -= take;
+        need -= take;
+      }
+    }
+    if (need > 0)
+      plan.add({
+        'missing': true,
+        'warehouse': item['warehouse_name'],
+        'product': item['product_name'],
+        'take': need / 1000,
+        'code': 'Дутуу',
+      });
+  }
+  return plan..sort(
+    (a, b) => "${a['warehouse']} ${a['code']}".compareTo(
+      "${b['warehouse']} ${b['code']}",
+    ),
+  );
+}

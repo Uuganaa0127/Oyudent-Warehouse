@@ -92,3 +92,24 @@
     });
   };
 })();
+
+// Print from a user gesture. Never interpolate operator input into HTML.
+window.printShelf = (id, title) => {
+  const matrix = new ZXing.QRCodeWriter().encode(id, ZXing.BarcodeFormat.QR_CODE, 320, 320, new Map());
+  const win = window.open('', '_blank', 'width=440,height=540');
+  if (!win) return false;
+  win.opener = null;
+  const doc = win.document;
+  doc.body.style.textAlign = 'center';
+  const canvas = doc.createElement('canvas');
+  canvas.width = canvas.height = 320;
+  const ctx = canvas.getContext('2d');
+  for (let y = 0; y < 320; y++) for (let x = 0; x < 320; x++) {
+    if (matrix.get(x,y)) ctx.fillRect(x,y,1,1);
+  }
+  const label = doc.createElement('h2');
+  label.textContent = title;
+  doc.body.append(canvas,label);
+  win.print();
+  return true;
+};

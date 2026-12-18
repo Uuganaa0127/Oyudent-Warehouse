@@ -80,6 +80,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
   _OperationsHub get hub => _OperationsHub(
     key: ValueKey(branch),
     api: api,
+    refresh: () => load(),
     stock: stockRows,
     branches: branches,
     branchId: branch!,
@@ -153,9 +154,9 @@ class _WarehouseHomeState extends State<WarehouseHome> {
       selected: order.indexOf(tab),
       entries: [for (final i in order) (title: labels[i], icon: icons[i])],
       onSelect: (index) => setState(() => tab = order[index]),
-      onExit: () => Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => const LoginPage()),
-      ),
+      onExit: () => Navigator.of(
+        context,
+      ).pushReplacement(MaterialPageRoute(builder: (_) => const LoginPage())),
       actions: [
         if (branches.isNotEmpty)
           SizedBox(

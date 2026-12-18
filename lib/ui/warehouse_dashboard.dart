@@ -361,6 +361,8 @@ class _StockLine {
   }
   final Product product;
   late final String lot, place, variant;
+  String get shelf => product.apiStock?['shelf_label']?.toString() ?? '';
+  String get address => [place, shelf].where((s) => s.isNotEmpty).join(' · ');
   late final DateTime? date;
   late final int? days;
   num get qty => product.oyudentStock;
@@ -412,6 +414,7 @@ String _warehouseCsv(List<_StockLine> lines, String location, bool demo) {
     'SKU',
     'Баркод',
     'Агуулах',
+    'Тавиур',
     'Лот',
     'Дуусах огноо',
     'Үлдэгдэл',
@@ -425,6 +428,7 @@ String _warehouseCsv(List<_StockLine> lines, String location, bool demo) {
       l.product.reference,
       l.product.barcode,
       l.place,
+      l.shelf,
       l.lot,
       l.expiry,
       _stockText(l.qty),
@@ -692,7 +696,7 @@ class _StockDashboardState extends State<_StockDashboard> {
       'SKU': line.product.reference,
       'Баркод': line.product.barcode,
       'Салбар': widget.location,
-      'Байршил': line.place,
+      'Байршил': line.address,
       'Лот': line.lot,
       'Дуусах огноо': line.expiry,
       'Үлдэгдэл': _stockText(line.qty),
@@ -1090,7 +1094,7 @@ class _StockDashboardState extends State<_StockDashboard> {
                     Expanded(
                       flex: 2,
                       child: Text(
-                        l.place.isEmpty ? '—' : l.place,
+                        l.address.isEmpty ? '—' : l.address,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -1127,7 +1131,7 @@ class _StockDashboardState extends State<_StockDashboard> {
                         Expanded(
                           child: Text(
                             [
-                              l.place,
+                              l.address,
                               l.lot,
                               l.expiry,
                             ].where((s) => s.isNotEmpty).join(' · '),

@@ -48,12 +48,20 @@ Open **Хяналт** after sign-in. To try all six tools with sample inventory,
 
 | Tool | Data and actions |
 | --- | --- |
-| Тооллого | Example. Filter by shelf, scan or search a product, select its lot, enter a blind count, then review, request a recount or approve. Approval updates the sample balance and movement history. |
+| Тооллого | Live shelf counts after sign-in. Record expected and counted quantities without posting stock corrections. |
 | Хугацааны хяналт | Live selected-branch stock after sign-in. Filter expired stock or active lots expiring within 30, 60 or 90 days. The earliest usable dated lot by variant is marked for picking. |
-| Барааны хөдөлгөөн | Example. Search sample documents or products and open a movement to see the actor, date and balance change. |
-| Тавиурын байршил | Example. Pick a shelf to see its QR label. Search or scan to locate stock and use the location button to assign a lot to another shelf. |
+| Барааны хөдөлгөөн | Live shelf history. Shows the latest 200 shelf changes and counts for the selected branch. |
+| Тавиурын байршил | Live. Create and rename shelves, print QR labels, scan a barcode or QR and move part of a lot within one warehouse. |
 | Нөхөн захиалга | Example. Per-SKU suggestions use demand during supplier lead time, safety stock, usable inventory and open purchase orders. |
 | Цувралын мөрдөлт | Live after sign-in. Enter an exact lot number to search available stock at authorized branches and recorded lots in delivered order details. In the example, try L-A201. |
+
+## Shelf rollout
+
+Deploy admin-back first. The startup migration installs three tables, a summary view and a stock trigger in PostgreSQL. Run the migration as the schema owner and check GET and POST permissions for /warehouse/locations. Deploy admin-front and the Warehouse web build afterwards.
+
+Use Агуулах in Admin or Хяналт → Тавиурын байршил in Warehouse. Select a warehouse and create codes such as A-01. Select a code to print its stable QR. Existing stock starts under Оноогоогүй. Move stock to assign a shelf. For a new receipt split one lot across lines with matching prices and expiry in Flutter or enter per-shelf quantities in Admin. Use the location screen for subsequent moves.
+
+The ledger keeps its original quantities and costs. Only assigned quantities are stored. The difference, including any negative stock, remains unassigned. Within each FIFO lot stock reductions consume shelves by code before unassigned stock. Returns and increases without explicit placements become unassigned. The checklist beside the refresh button previews a pending order without reservation. Check the list again if stock changes. Expiry warnings are advisory.
 
 ## Receiving API compatibility
 
@@ -63,6 +71,6 @@ When editing, the form uses `first_quantity` (original receipt quantity), not `q
 
 The save response accepts the backend's UUID string in `data` and older object responses. The app uses that ID to check the specific receipt's stock. Product, variant or warehouse changes create a new line instead of reusing another location's stock ID. Existing stock-report inclusion flags are preserved.
 
-Deploy the matching admin-back, Warehouse web build and admin-front receipt editor together. This change adds request/response fields but does not require new database columns. The sample-only tools listed above remain sample-only.
+Deploy the matching admin-back, Warehouse web build and admin-front receipt editor together. The shelf migration above is required.
 
 `flutter test` includes receipt contract and sold-receipt editing regressions. For cross-language integration, run the backend package tests with `WAREHOUSE_TEST_DSN` pointing to a disposable PostgreSQL database and `WAREHOUSE_APP_DIR` pointing to this checkout. The backend tests then invoke `tools/receipt_contract_payload.dart`, which uses the exact payload builder used by the screen, before executing real Go receipt handlers. Tests use a temporary schema and roll it back; production data is not used.

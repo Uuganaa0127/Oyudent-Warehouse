@@ -42,12 +42,14 @@ class ReceiptLineInput {
     this.batchNumber = '',
     this.expirationDate,
     this.stockId,
+    this.placements = const [],
     this.includeInStockReport,
   });
   final String productId, variantId, warehouseId, batchNumber;
   final num quantity, unitCost, netPrice, grossPrice;
   final String? expirationDate, stockId;
   final bool? includeInStockReport;
+  final List<Map<String, dynamic>> placements;
 }
 
 List<Map<String, dynamic>> buildReceiptItems(
@@ -116,11 +118,18 @@ List<Map<String, dynamic>> buildReceiptItems(
         )
         .firstOrNull;
     if (existing != null) {
+      if (row.placements.isNotEmpty) {
+        (existing.putIfAbsent(
+          'placements',
+          () => <Map<String, dynamic>>[],
+        ) as List).addAll(row.placements);
+      }
       existing['quantity'] = (existing['quantity'] as num) + row.quantity;
     } else {
       lines.add({
         'warehouse_id': row.warehouseId,
         'quantity': row.quantity,
+        if (row.placements.isNotEmpty) 'placements': [...row.placements],
         'batch_number': row.batchNumber.trim(),
         if (row.stockId != null) 'stock_id': row.stockId,
         if (row.includeInStockReport != null)

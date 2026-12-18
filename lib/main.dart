@@ -24,6 +24,7 @@ import 'services/receiving_variants.dart';
 import 'services/kimi_pi.dart';
 import 'services/timed_http.dart';
 part 'models/product.dart';
+part 'ui/shelf_page.dart';
 part 'ui/app_theme.dart';
 part 'ui/design_tokens.dart';
 part 'ui/dialogs.dart';

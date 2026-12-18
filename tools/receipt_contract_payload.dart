@@ -17,6 +17,7 @@ Future<void> main() async {
           variantId: item['product_variant_id'],
           warehouseId: line['warehouse_id'],
           quantity: number(line['quantity']),
+          placements: List<Map<String, dynamic>>.from(line['placements'] ?? []),
           unitCost: number(item['unit_cost']),
           netPrice: number(item['net_unit_price']),
           grossPrice: number(item['gross_unit_price']),

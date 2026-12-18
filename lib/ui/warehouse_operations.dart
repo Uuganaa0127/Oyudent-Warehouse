@@ -11,7 +11,12 @@ enum _WarehouseTool {
   const _WarehouseTool(this.title, this.icon);
   final String title;
   final IconData icon;
-  bool get readsApi => this == expiry || this == trace;
+  bool get readsApi =>
+      this == expiry ||
+      this == trace ||
+      this == shelf ||
+      this == count ||
+      this == history;
 }
 
 const _exampleLabel = 'ЖИШЭЭ';
@@ -82,23 +87,49 @@ class _OperationsHub extends StatelessWidget {
     required this.example,
     required this.userName,
     this.api,
+    this.refresh,
     this.stock = const [],
     this.branches = const [],
     this.branchId = '',
   });
   final _WarehouseExample example;
   final String userName, branchId;
+  final VoidCallback? refresh;
   final OyudentApi? api;
   final List<Map<String, dynamic>> stock, branches;
 
-  Future<void> open(BuildContext context, _WarehouseTool tool, {String? lot}) =>
-      Navigator.push<void>(
+  Future<void> open(
+    BuildContext context,
+    _WarehouseTool tool, {
+    String? lot,
+  }) async {
+    if (api != null &&
+        [
+          _WarehouseTool.shelf,
+          _WarehouseTool.count,
+          _WarehouseTool.history,
+        ].contains(tool)) {
+      await Navigator.push<void>(
         context,
         MaterialPageRoute(
-          builder: (_) =>
-              _OperationPage(tool: tool, hub: this, initialLot: lot),
+          builder: (_) => ShelfPage(
+            api: api!,
+            branch: branchId,
+            count: tool == _WarehouseTool.count,
+            history: tool == _WarehouseTool.history,
+          ),
         ),
       );
+      if (context.mounted) refresh?.call();
+      return;
+    }
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _OperationPage(tool: tool, hub: this, initialLot: lot),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(

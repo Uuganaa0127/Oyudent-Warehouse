@@ -127,6 +127,7 @@ class _WarehouseSearchState extends State<_WarehouseSearch> {
           row['lot_no'],
           row['barcode'],
           row['warehouse_name'],
+          row['shelf_label'],
           brand,
         ].join(' '),
       );
