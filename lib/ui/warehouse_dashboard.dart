@@ -109,11 +109,11 @@ class _WarehouseLayout extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 children: [
                   for (int i = 0; i < entries.length; i++) ...[
-                    if (i == 0 || i == 3)
+                    if (i == 0 || i == 4)
                       Padding(
                         padding: const EdgeInsets.fromLTRB(14, 22, 4, 9),
                         child: Text(
-                          i == 0 ? 'АГУУЛАХ' : 'ХЯНАЛТ БА ТОХИРГОО',
+                          i == 0 ? 'ҮНДСЭН ЦЭС' : 'ХЯНАЛТ БА ТОХИРГОО',
                           style: const TextStyle(
                             fontWeight: FontWeight.w600,
                             fontSize: 11,
@@ -213,6 +213,8 @@ class _WarehouseLayout extends StatelessWidget {
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 980;
     final narrow = MediaQuery.sizeOf(context).width < 700;
+    final compactNav = MediaQuery.sizeOf(context).width < 480;
+    final visibleEntries = compactNav ? entries.take(5) : entries;
     final compare = TextButton.icon(
       key: const ValueKey('compare-branches'),
       icon: const Icon(Icons.compare_arrows_rounded, size: 21),
@@ -226,6 +228,7 @@ class _WarehouseLayout extends StatelessWidget {
     );
     final title = switch (entries[selected].title) {
       'Тойм' => 'Үлдэгдлийн тойм',
+      'Агуулах' => 'Агуулах ба тавиур',
       'Орлого' => 'Нэхэмжлэх',
       'Хяналт' => 'Агуулахын хяналт',
       _ => entries[selected].title,
@@ -299,22 +302,37 @@ class _WarehouseLayout extends StatelessWidget {
       ),
       bottomNavigationBar: wide
           ? null
-          : NavigationBar(
-              height: 64,
-              selectedIndex: selected,
-              onDestinationSelected: onSelect,
-              backgroundColor: Colors.white,
-              indicatorColor: _softGreen,
-              labelTextStyle: const WidgetStatePropertyAll(
-                TextStyle(fontSize: 11),
+          : Builder(
+              builder: (ctx) => NavigationBar(
+                height: 64,
+                selectedIndex: compactNav && selected >= 5 ? 5 : selected,
+                onDestinationSelected: (index) {
+                  if (compactNav && index == 5) {
+                    Scaffold.of(ctx).openDrawer();
+                  } else {
+                    onSelect(index);
+                  }
+                },
+                backgroundColor: Colors.white,
+                indicatorColor: _softGreen,
+                labelTextStyle: const WidgetStatePropertyAll(
+                  TextStyle(fontSize: 11),
+                ),
+                destinations: [
+                  for (final item in visibleEntries)
+                    NavigationDestination(
+                      icon: Icon(item.icon),
+                      label: item.title == 'Туслах утга'
+                          ? 'Туслах'
+                          : item.title,
+                    ),
+                  if (compactNav)
+                    const NavigationDestination(
+                      icon: Icon(Icons.more_horiz),
+                      label: 'Бусад',
+                    ),
+                ],
               ),
-              destinations: [
-                for (final item in entries)
-                  NavigationDestination(
-                    icon: Icon(item.icon),
-                    label: item.title == 'Туслах утга' ? 'Туслах' : item.title,
-                  ),
-              ],
             ),
     );
   }

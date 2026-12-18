@@ -236,7 +236,7 @@ class _IncomingInvoicesPageState extends State<IncomingInvoicesPage> {
                 ),
                 OutlinedButton.icon(
                   icon: const Icon(Icons.document_scanner_outlined),
-                  label: const Text('PI импортлох'),
+                  label: const Text('AI нэхэмжлэх таних'),
                   onPressed: widget.apiToken.isEmpty
                       ? null
                       : () async {

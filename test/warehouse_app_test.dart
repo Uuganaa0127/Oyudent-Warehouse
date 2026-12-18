@@ -43,9 +43,11 @@ void main() {
           expect(find.text('Орлогын баримт хадгалах'), findsOneWidget);
           await tester.tap(find.text('Хаах').last);
           await tester.pumpAndSettle();
-          await tester.tap(
-            find.text(width < 980 ? 'Туслах' : 'Туслах утга').last,
-          );
+          if (width < 480) {
+            await tester.tap(find.text('Бусад'));
+            await tester.pumpAndSettle();
+          }
+          await tester.tap(find.text('Туслах утга').last);
           await tester.pumpAndSettle();
           expect(find.text('Mongolia'), findsOneWidget);
           expect(tester.takeException(), isNull);

@@ -468,7 +468,7 @@ class _PiReviewState extends State<_PiReview> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Урьдчилсан нэхэмжлэх импортлох')),
+    appBar: AppBar(title: const Text('AI нэхэмжлэх таних')),
     body: Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 900),

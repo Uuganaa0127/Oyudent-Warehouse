@@ -21,6 +21,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
     'Хяналт',
     'Тойм',
     'Тооллого',
+    'Агуулах',
   ];
   static const icons = [
     Icons.inventory_2_outlined,
@@ -29,6 +30,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
     Icons.fact_check_outlined,
     Icons.dashboard_outlined,
     Icons.playlist_add_check_rounded,
+    Icons.warehouse_outlined,
   ];
   late final api = OyudentApi(widget.token);
   List<Map<String, dynamic>> branches = [], catalog = [];
@@ -39,6 +41,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
   String? branch, issue;
   int tab = 4, revision = 0;
   bool busy = true;
+  bool refreshAfterShelves = false;
   @override
   void initState() {
     super.initState();
@@ -70,6 +73,9 @@ class _WarehouseHomeState extends State<WarehouseHome> {
           : locations.isEmpty
           ? null
           : locations.first['id'].toString();
+      // Locations have their own API and can load even if the stock feed fails.
+      branches = locations;
+      branch = id;
       final stock = id == null
           ? <Map<String, dynamic>>[]
           : await _incomingStocks(api, id);
@@ -77,6 +83,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
       setState(() {
         branches = locations;
         branch = id;
+        refreshAfterShelves = false;
         catalog = products;
         stockRows = stock;
         groups = _ProductGroup.byProduct(_mergeWarehouseStock(products, stock));
@@ -122,6 +129,24 @@ class _WarehouseHomeState extends State<WarehouseHome> {
   Widget page() {
     if (tab == 2) return _ReferencePage(apiToken: widget.token);
     if (busy) return const Center(child: CircularProgressIndicator());
+    if (tab == 6 && branch != null)
+      return ShelfPage(
+        key: ValueKey(branch),
+        api: api,
+        branch: branch!,
+        embedded: true,
+        onChanged: () => refreshAfterShelves = true,
+        onInvoice: () async {
+          final saved = await Navigator.push<_IncomingReceipt>(
+            context,
+            MaterialPageRoute(
+              builder: (_) =>
+                  _PiReview(token: widget.token, branch: branch, reload: load),
+            ),
+          );
+          if (saved != null && mounted) await load();
+        },
+      );
     if (issue != null)
       return Center(
         child: Column(
@@ -200,7 +225,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
 
   @override
   Widget build(BuildContext context) {
-    const order = [4, 0, 1, 5, 3, 2];
+    const order = [4, 6, 0, 1, 5, 3, 2];
     final wide = MediaQuery.sizeOf(context).width >= 980;
     return _WarehouseLayout(
       user: widget.userName,
@@ -220,7 +245,10 @@ class _WarehouseHomeState extends State<WarehouseHome> {
           }
           return;
         }
+        if (tab == order[index]) return;
+        final reload = tab == 6 && refreshAfterShelves;
         setState(() => tab = order[index]);
+        if (reload) load();
       },
       onExit: () => Navigator.of(
         context,

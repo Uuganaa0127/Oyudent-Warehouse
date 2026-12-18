@@ -1,6 +1,6 @@
 # Oyudent Warehouse
 
-A separate browser app for Тойм, Бараа, Орлого, Тооллого, Туслах утга, and Хяналт. Sign in with an existing Oyudent admin account. Both phone and desktop use the same API and branch stock as the POS. An internet connection is required.
+A separate browser app for Тойм, Агуулах, Бараа, Орлого, Тооллого, Туслах утга, and Хяналт. Sign in with an existing Oyudent admin account. Both phone and desktop use the same API and branch stock as the POS. An internet connection is required.
 
 ## Run locally
 
@@ -19,6 +19,12 @@ The local server binds to loopback. It forwards the warehouse app's admin calls 
 ## Static deployment
 
 For a separate static deployment, build without `--dart-define=WAREHOUSE_SERVER=true` and serve `build/web` over HTTPS. The API must allow the site's origin and Authorization header. This mode supports browser drafts and CSV, with no local report service. The local server is for a single computer. A shared deployment needs a secured server for the count routes.
+
+## Warehouses and shelves
+
+Open **Агуулах** and choose a branch. Select a warehouse name to filter stock and shelves. **Агуулах нэмэх** saves the name and address through the same warehouse endpoint as Admin. The API manages warehouse visibility. **Тавиур нэмэх** creates a shelf in the selected warehouse. On small phones, **Бусад** opens the remaining controls and reference settings.
+
+**AI нэхэмжлэх таних** in **Агуулах** and **Орлого** opens supplier invoice review. For PDF, image or pasted text, provide a Kimi API key. Choosing the Kimi action sends the selected invoice to Kimi for recognition. A prepared `.oyupi.xlsx` file is read locally without a key. Check matched products, variants and pricing before confirming the receipt.
 
 ## Invoices
 
@@ -62,7 +68,7 @@ The **Тооллого** page also links to **Тавиурын тооллого*
 
 Deploy admin-back first. The startup migration installs three tables, a summary view and a stock trigger in PostgreSQL. Run the migration as the schema owner and check GET and POST permissions for /warehouse/locations. Deploy admin-front and the Warehouse web build afterwards.
 
-Use Агуулах in Admin or Хяналт → Тавиурын байршил in Warehouse. Select a warehouse and create codes such as A-01. Select a code to print its stable QR. Existing stock starts under Оноогоогүй. Move stock to assign a shelf. For a new receipt split one lot across lines with matching prices and expiry in Flutter or enter per-shelf quantities in Admin. Use the location screen for subsequent moves.
+Use **Агуулах** in Admin or Warehouse. Select a warehouse and create codes such as A-01. Select a code to print its stable QR. Existing stock starts under Оноогоогүй. Move stock to assign a shelf. For a new receipt split one lot across lines with matching prices and expiry in Flutter or enter per-shelf quantities in Admin. Use the location screen for subsequent moves.
 
 The ledger keeps its original quantities and costs. Only assigned quantities are stored. The difference, including any negative stock, remains unassigned. Within each FIFO lot stock reductions consume shelves by code before unassigned stock. Returns and increases without explicit placements become unassigned. The checklist beside the refresh button previews a pending order without reservation. Check the list again if stock changes. Expiry warnings are advisory.
 

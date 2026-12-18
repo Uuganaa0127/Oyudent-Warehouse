@@ -88,10 +88,14 @@ class _PiImportPanelState extends State<_PiImportPanel> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 16,
               children: [
-                _SaveConverterButton(enabled: !locked),
                 const Text(
-                  'Хөрвүүлэгчээр бэлтгэсэн .oyupi.xlsx файлыг түлхүүргүй уншина.',
+                  'PDF, зураг эсвэл текстийг Kimi AI руу илгээж, таньсан барааг каталогтой тулгана. Та мөрүүдийг шалгаж баталсны дараа орлого бүртгэгдэнэ.',
                 ),
+                const Text(
+                  'Бэлэн .oyupi.xlsx файлыг API түлхүүргүй, энэ төхөөрөмж дээр уншина.',
+                  style: TextStyle(color: muted),
+                ),
+
                 if (!converted)
                   TextField(
                     controller: widget.secret,
@@ -103,6 +107,7 @@ class _PiImportPanelState extends State<_PiImportPanel> {
                       labelText: 'Kimi API түлхүүр',
                       hintText: 'API түлхүүрээ оруулна уу',
                       helperText: 'Түлхүүр зөвхөн энэ хуудас нээлттэй үед санах ойд байна.',
+                      helperMaxLines: 3,
                       prefixIcon: const Icon(Icons.key_outlined),
                       suffixIcon: IconButton(
                         tooltip: reveal ? 'Түлхүүр нуух' : 'Түлхүүр харуулах',
@@ -198,6 +203,7 @@ class _PiImportPanelState extends State<_PiImportPanel> {
                     ),
                   ),
                 ),
+                _SaveConverterButton(enabled: !locked),
               ],
             ),
           ),
@@ -219,9 +225,7 @@ class _SaveConverterButtonState extends State<_SaveConverterButton> {
   Future<void> save() async {
     setState(() => saving = true);
     try {
-      final data = await rootBundle.load(
-        'assets/oyudent-excel.html',
-      );
+      final data = await rootBundle.load('assets/oyudent-excel.html');
       final path = await FilePicker.platform.saveFile(
         dialogTitle: 'Excel хөрвүүлэгч хадгалах',
         fileName: 'Oyudent-Excel.html',

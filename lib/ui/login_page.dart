@@ -10,6 +10,52 @@ class LoginPage extends StatefulWidget {
 class _LoginPageState extends State<LoginPage> {
   bool showPassword = false;
   bool loginBusy = false;
+  bool checking = false;
+  String? connection;
+  bool reachable = false;
+
+  Future<void> _checkConnection() async {
+    if (checking || loginBusy) return;
+    setState(() {
+      checking = true;
+      connection = null;
+      loginError = null;
+    });
+    var ok = false;
+    String message;
+    try {
+      // Exercise the same browser preflight as protected GETs, without credentials.
+      final response = await http
+          .get(
+            Uri.parse('${OyudentApi.baseUrl}/admin-user/info'),
+            headers: const {
+              'Accept': 'application/json',
+              'Content-Type': 'application/json',
+              'Authorization': '',
+            },
+          )
+          .timeout(const Duration(seconds: 12));
+      final status = response.statusCode;
+      // The protected endpoint normally returns an empty 401 before sign-in.
+      ok =
+          status == 401 ||
+          (status == 200 && response.body.trimLeft().startsWith('{'));
+      message = ok
+          ? 'Oyudent API холбогдлоо. Нэвтэрнэ үү.'
+          : 'Oyudent API · HTTP $status. Дахин шалгана уу.';
+    } on TimeoutException {
+      message = 'Oyudent API хариу өгсөнгүй. Дахин оролдоно уу.';
+    } catch (_) {
+      message = 'Хөтчөөс Oyudent API руу холбогдож чадсангүй. Серверийн хандалтын тохиргоог шалгана уу.';
+    }
+    if (mounted)
+      setState(() {
+        checking = false;
+        reachable = ok;
+        if (!loginBusy) connection = message;
+      });
+  }
+
   String? loginError;
   final usernameController = TextEditingController();
   final passwordController = TextEditingController();
@@ -31,6 +77,7 @@ class _LoginPageState extends State<LoginPage> {
     }
     setState(() {
       loginBusy = true;
+      connection = null;
       loginError = null;
     });
     try {
@@ -97,9 +144,15 @@ class _LoginPageState extends State<LoginPage> {
     } catch (error) {
       if (mounted) {
         setState(() {
-          loginError = error is SocketException || error is http.ClientException
-              ? 'Оюудентийн системтэй холбогдож чадсангүй. Интернэт холболтоо шалгаад дахин оролдоно уу.'
-              : '$error'.replaceFirst('Exception: ', '');
+          loginError = switch (error) {
+            TimeoutException() =>
+              'Нэвтрэх хүсэлтийн хугацаа дууслаа. Дахин оролдоно уу.',
+            SocketException() || http.ClientException() =>
+              OyudentApi.warehouseServer
+                  ? 'Агуулахын дотоод сервертэй холбогдож чадсангүй. Сервер ажиллаж байгаа эсэхийг шалгана уу.'
+                  : 'Хөтчөөс Oyudent API руу холбогдож чадсангүй. Холболтоо шалгана уу.',
+            _ => '$error'.replaceFirst('Exception: ', ''),
+          };
         });
       }
     } finally {
@@ -229,6 +282,33 @@ class _LoginPageState extends State<LoginPage> {
                       style: TextStyle(color: muted, fontSize: 11),
                     ),
                   ),
+                  if (!OyudentApi.warehouseServer) ...[
+                    Center(
+                      child: TextButton.icon(
+                        onPressed: checking || loginBusy
+                            ? null
+                            : _checkConnection,
+                        icon: Icon(
+                          checking ? Icons.sync : Icons.network_check,
+                          size: 17,
+                        ),
+                        label: Text(
+                          checking ? 'Шалгаж байна…' : 'Холболт шалгах',
+                        ),
+                      ),
+                    ),
+                    if (connection != null)
+                      Center(
+                        child: Text(
+                          connection!,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: reachable ? green : errorInk,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                  ],
                 ],
               ),
             ),

@@ -13,6 +13,43 @@ void main() {
     expect(find.byType(LoginPage), findsOneWidget);
     expect(find.textContaining('жишээ'), findsNothing);
   });
+  if (!const bool.fromEnvironment('WAREHOUSE_SERVER')) {
+    testWidgets(
+      'Browser connection check sends no credentials and accepts an empty 401 only as reachability',
+      (t) async {
+        var calls = 0;
+        await http.runWithClient(
+          () async {
+            await t.pumpWidget(const OyudentWarehouseApp());
+            await t.pumpAndSettle();
+            for (final result in [
+              'Oyudent API холбогдлоо',
+              'HTTP 503',
+              'Хөтчөөс Oyudent API руу',
+            ]) {
+              await t.tap(find.text('Холболт шалгах'));
+              await t.pumpAndSettle();
+              expect(find.textContaining(result), findsOneWidget);
+              expect(find.byType(LoginPage), findsOneWidget);
+            }
+          },
+          () => MockClient((request) async {
+            expect(request.method, 'GET');
+            expect(
+              request.url.toString(),
+              'https://api.oyudent.com/admin/api/v1/admin-user/info',
+            );
+            expect(request.headers['Authorization'] ?? '', isEmpty);
+            expect(request.body, isEmpty);
+            calls++;
+            if (calls == 3) throw http.ClientException('offline');
+            return http.Response('', calls == 1 ? 401 : 503);
+          }),
+        );
+        expect(calls, 3);
+      },
+    );
+  }
   for (final width in [360.0, 1280.0]) {
     testWidgets('Branch cost, direct count and invoice drill-down at $width', (
       t,
