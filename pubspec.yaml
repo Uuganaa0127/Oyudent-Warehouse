@@ -19,6 +19,5 @@ dev_dependencies:
     sdk: flutter
 flutter:
   assets:
-    - assets/warehouse_labels/
     - assets/oyudent-excel.html
   uses-material-design: true

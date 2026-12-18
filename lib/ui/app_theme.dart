@@ -138,8 +138,6 @@ class OyudentWarehouseApp extends StatelessWidget {
         margin: const EdgeInsets.symmetric(vertical: 6),
       ),
     ),
-    home: kIsWeb && Uri.base.queryParameters['demo'] == '1'
-        ? const _WarehousePreview()
-        : const LoginPage(),
+    home: const LoginPage(),
   );
 }

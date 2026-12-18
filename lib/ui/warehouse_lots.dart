@@ -124,71 +124,56 @@ class _TraceViewState extends State<_TraceView> {
     final hub = widget.hub, api = hub.api;
     final stockHits = <String>[], orderHits = <String>[];
     try {
-      if (api == null) {
-        for (final l in hub.example.lots.where(
-          (l) => l.lot.toLowerCase() == code,
+      for (final b in hub.branches) {
+        if (!mounted) return;
+        final rows = await _incomingStocks(api, b['id'].toString());
+        for (final r in rows.where(
+          (r) =>
+              _stockLot(r).trim().toLowerCase() == code &&
+              _orderNumber(r['quantity']) > 0,
         )) {
           stockHits.add(
-            'Жишээ салбар · ${l.shelf} · ${l.name} · ${l.quantity} ш',
+            '${b['name'] ?? b['id']} · ${_stockCaption(r)} · ${r['warehouse_name'] ?? ''} · ${r['quantity']} ш',
           );
         }
-        for (final m in hub.example.moves.where(
-          (m) => m.kind == 'Борлуулалт' && m.item.lot.toLowerCase() == code,
-        )) {
-          orderHits.add('${m.actor} · ${m.doc} · ${m.before - m.after} ш');
-        }
-      } else {
-        for (final b in hub.branches) {
-          if (!mounted) return;
-          final rows = await _incomingStocks(api, b['id'].toString());
-          for (final r in rows.where(
-            (r) =>
-                _stockLot(r).trim().toLowerCase() == code &&
-                _orderNumber(r['quantity']) > 0,
-          )) {
-            stockHits.add(
-              '${b['name'] ?? b['id']} · ${_stockCaption(r)} · ${r['warehouse_name'] ?? ''} · ${r['quantity']} ш',
-            );
-          }
-        }
+      }
+      if (!mounted) return;
+      setState(() {
+        balances = List.of(stockHits);
+        status = 'Хүргэгдсэн баримтуудыг шалгаж байна…';
+      });
+      final response = await api.get(
+        '/order/list?no_paginate=1&sort=-created_at,-id',
+      );
+      if (response['data'] is! List && response['items'] is! List)
+        throw const FormatException('Захиалгын жагсаалт дутуу.');
+      final allowed = hub.branches.map((b) => b['id'].toString()).toSet();
+      final delivered = _asMapList(response)
+          .where(
+            (o) =>
+                o['status_code'] == 'ORDER_STATUS_DELIVERED' &&
+                (o['branch_id'] == null ||
+                    allowed.contains(o['branch_id'].toString())),
+          )
+          .toList();
+      for (int i = 0; i < delivered.length; i += 4) {
         if (!mounted) return;
-        setState(() {
-          balances = List.of(stockHits);
-          status = 'Хүргэгдсэн баримтуудыг шалгаж байна…';
-        });
-        final response = await api.get(
-          '/order/list?no_paginate=1&sort=-created_at,-id',
+        final batch = delivered.skip(i).take(4).toList();
+        final details = await Future.wait(
+          batch.map((o) => api.orderDetails(o['id'].toString())),
         );
-        if (response['data'] is! List && response['items'] is! List)
-          throw const FormatException('Захиалгын жагсаалт дутуу.');
-        final allowed = hub.branches.map((b) => b['id'].toString()).toSet();
-        final delivered = _asMapList(response)
-            .where(
-              (o) =>
-                  o['status_code'] == 'ORDER_STATUS_DELIVERED' &&
-                  (o['branch_id'] == null ||
-                      allowed.contains(o['branch_id'].toString())),
-            )
-            .toList();
-        for (int i = 0; i < delivered.length; i += 4) {
-          if (!mounted) return;
-          final batch = delivered.skip(i).take(4).toList();
-          final details = await Future.wait(
-            batch.map((o) => api.orderDetails(o['id'].toString())),
-          );
-          for (var j = 0; j < details.length; j++) {
-            final order = {...batch[j], ...details[j]};
-            if (order['status_code'] != 'ORDER_STATUS_DELIVERED' ||
-                !allowed.contains(order['branch_id'].toString()))
-              continue;
-            for (final row in _asMapList(order['items'])) {
-              final lot =
-                  _readDispatchNote(row['note']).fields.lot ?? _stockLot(row);
-              if (lot.trim().toLowerCase() != code) continue;
-              orderHits.add(
-                '${order['company_name'] ?? 'Харилцагч тодорхойгүй'} · ${order['invoice_number'] ?? order['id']} · ${_stockCaption(row)} · ${row['quantity']} ш',
-              );
-            }
+        for (var j = 0; j < details.length; j++) {
+          final order = {...batch[j], ...details[j]};
+          if (order['status_code'] != 'ORDER_STATUS_DELIVERED' ||
+              !allowed.contains(order['branch_id'].toString()))
+            continue;
+          for (final row in _asMapList(order['items'])) {
+            final lot =
+                _readDispatchNote(row['note']).fields.lot ?? _stockLot(row);
+            if (lot.trim().toLowerCase() != code) continue;
+            orderHits.add(
+              '${order['company_name'] ?? 'Харилцагч тодорхойгүй'} · ${order['invoice_number'] ?? order['id']} · ${_stockCaption(row)} · ${row['quantity']} ш',
+            );
           }
         }
       }
@@ -219,7 +204,6 @@ class _TraceViewState extends State<_TraceView> {
         enabled: !busy,
         decoration: InputDecoration(
           labelText: 'Лотын дугаар',
-          hintText: widget.hub.api == null ? 'L-A201' : null,
           suffixIcon: cameraScanAvailable
               ? IconButton(
                   icon: const Icon(Icons.qr_code_scanner),
@@ -240,14 +224,6 @@ class _TraceViewState extends State<_TraceView> {
         onPressed: busy ? null : run,
         child: const Text('Лотоор хайх'),
       ),
-      if (widget.hub.api == null)
-        TextButton(
-          onPressed: () {
-            input.text = 'L-A201';
-            run();
-          },
-          child: const Text('L-A201 жишээг хайх'),
-        ),
       if (busy) const LinearProgressIndicator(),
       if (status.isNotEmpty) Text(status),
       if (lookup.isNotEmpty) ...[

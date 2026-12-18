@@ -10,7 +10,7 @@ class _ProductBulkImportDialog extends StatefulWidget {
 }
 
 class _ProductBulkImportDialogState extends State<_ProductBulkImportDialog> {
-  static const _apiBase = 'https://api.oyudent.com/admin/api/v1';
+  static final _apiBase = OyudentApi.baseUrl;
   static const _importPath = '/product/excel';
   PlatformFile? workbook;
   PlatformFile? images;

@@ -36,7 +36,7 @@ class _LoginPageState extends State<LoginPage> {
     try {
       final response = await http
           .post(
-            Uri.parse('https://api.oyudent.com/admin/api/v1/admin-user/login'),
+            Uri.parse('${OyudentApi.baseUrl}/admin-user/login'),
             headers: {
               'Accept': 'application/json',
               'Content-Type': 'application/json',
@@ -63,7 +63,7 @@ class _LoginPageState extends State<LoginPage> {
 
       final userResponse = await http
           .get(
-            Uri.parse('https://api.oyudent.com/admin/api/v1/admin-user/info'),
+            Uri.parse('${OyudentApi.baseUrl}/admin-user/info'),
             headers: {
               'Authorization': 'Bearer $accessToken',
               'Accept': 'application/json',
@@ -87,8 +87,11 @@ class _LoginPageState extends State<LoginPage> {
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
-          builder: (_) =>
-              WarehouseHome(token: accessToken, userName: displayName),
+          builder: (_) => WarehouseHome(
+            token: accessToken,
+            userName: displayName,
+            userId: (userMap["id"] ?? username).toString(),
+          ),
         ),
       );
     } catch (error) {
@@ -220,20 +223,6 @@ class _LoginPageState extends State<LoginPage> {
                     ),
                   ),
                   const SizedBox(height: 18),
-                  Center(
-                    child: TextButton.icon(
-                      icon: const Icon(Icons.inventory_2_outlined),
-                      label: const Text('Агуулахын жишээ үзэх'),
-                      onPressed: loginBusy
-                          ? null
-                          : () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => const _WarehousePreview(),
-                              ),
-                            ),
-                    ),
-                  ),
                   const Center(
                     child: Text(
                       'admin.oyudent.com бүртгэлээрээ нэвтэрнэ үү',

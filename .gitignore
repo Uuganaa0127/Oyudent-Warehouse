@@ -50,3 +50,6 @@ app.*.map.json
 node_modules/
 .env
 .env.*
+
+/.warehouse/
+__pycache__/

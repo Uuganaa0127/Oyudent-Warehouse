@@ -54,37 +54,24 @@ class _WarehouseSearchState extends State<_WarehouseSearch> {
           api.get('/product/list?no_paginate=1'),
       ]);
       final catalog = {
-        for (final p in widget.knownProducts ?? _asMapList(refs[1])) p['id']: p,
+        for (final p in widget.knownProducts ?? _asMapList(refs[1]))
+          p['id'].toString(): p,
       };
-      final groups = await Future.wait(
-        _asMapList(refs[0])
-            .where(
-              (b) => [
-                'оюудент',
-                'сэнтех',
-                'oyudent',
-                'centech',
-              ].contains(norm(b['name']).trim()),
-            )
-            .map((b) async {
-              final data = await api.get(
-                '/order/get-available-stocks?branch_id=${Uri.encodeQueryComponent(b['id'].toString())}',
-              );
-              return _asMapList(data)
-                  .where((r) => (num.tryParse('${r['quantity']}') ?? 0) > 0)
-                  .map(
-                    (r) => <String, dynamic>{
-                      ...?catalog[r['product_id']],
+      final groups = await Future.wait([
+        for (final b in _branchRefs(refs.first))
+          if (_siteName(b) != null)
+            _incomingStocks(api, b['id'].toString()).then(
+              (data) => [
+                for (final r in data)
+                  if ((num.tryParse('${r['quantity']}') ?? 0) > 0)
+                    <String, dynamic>{
+                      ...?catalog[r['product_id']?.toString()],
                       ...r,
-                      'scope':
-                          ['сэнтех', 'centech'].contains(norm(b['name']).trim())
-                          ? 'Centech'
-                          : 'Oyudent',
+                      'scope': _siteName(b),
                     },
-                  )
-                  .toList();
-            }),
-      );
+              ],
+            ),
+      ]);
       if (mounted) {
         final rows = groups.expand((g) => g).toList();
         setState(() => stocks = rows.map(Product.fromApi).toList());

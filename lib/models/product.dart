@@ -231,16 +231,6 @@ String _apiMessage(Map<String, dynamic> body, int statusCode) {
       .toString();
 }
 
-String _refName(Map<String, dynamic> value) =>
-    (value['name'] ??
-            value['mnName'] ??
-            value['mn_name'] ??
-            value['title'] ??
-            value['code'] ??
-            value['id'] ??
-            'Сонголт')
-        .toString();
-
 Object? _orderInvoiceId(Map<String, dynamic> stock) =>
     stock['in_invoice_id'] == '00000000-0000-0000-0000-000000000000'
     ? ''

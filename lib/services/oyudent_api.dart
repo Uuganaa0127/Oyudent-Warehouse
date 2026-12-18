@@ -10,7 +10,25 @@ import 'package:http/http.dart' as http;
 class OyudentApi {
   OyudentApi(this.token);
 
-  static const baseUrl = 'https://api.oyudent.com/admin/api/v1';
+  static const warehouseServer = bool.fromEnvironment('WAREHOUSE_SERVER');
+  static final baseUrl = warehouseServer
+      ? Uri.base.resolve('/warehouse-api').toString()
+      : 'https://api.oyudent.com/admin/api/v1';
+  Future<Map<String, dynamic>> counts(
+    String branch, {
+    String? id,
+    List<Map<String, dynamic>>? rows,
+  }) async {
+    if (!warehouseServer) throw UnsupportedError('Warehouse server required');
+    final uri = Uri.parse(
+      '$baseUrl/counts',
+    ).replace(queryParameters: {'branch_id': branch, if (id != null) 'id': id});
+    final request = rows == null
+        ? http.get(uri, headers: _headers)
+        : http.post(uri, headers: _headers, body: jsonEncode(rows));
+    return _checked(await request.timeout(const Duration(seconds: 60)));
+  }
+
   final String token;
 
   Map<String, String> get _headers => {
@@ -124,7 +142,7 @@ class OyudentApi {
   Map<String, dynamic> _checked(http.Response response) {
     Map<String, dynamic> body;
     try {
-      final decoded = jsonDecode(response.body);
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
       body = decoded is Map
           ? Map<String, dynamic>.from(decoded)
           : {'data': decoded};

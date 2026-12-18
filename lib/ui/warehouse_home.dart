@@ -1,25 +1,40 @@
 part of '../main.dart';
 
 class WarehouseHome extends StatefulWidget {
-  const WarehouseHome({super.key, required this.token, required this.userName});
+  const WarehouseHome({
+    super.key,
+    required this.token,
+    required this.userName,
+    this.userId,
+  });
+  final String? userId;
   final String token, userName;
   @override
   State<WarehouseHome> createState() => _WarehouseHomeState();
 }
 
 class _WarehouseHomeState extends State<WarehouseHome> {
-  static const labels = ['Бараа', 'Орлого', 'Туслах утга', 'Хяналт', 'Тойм'];
+  static const labels = [
+    'Бараа',
+    'Орлого',
+    'Туслах утга',
+    'Хяналт',
+    'Тойм',
+    'Тооллого',
+  ];
   static const icons = [
     Icons.inventory_2_outlined,
     Icons.move_to_inbox_outlined,
     Icons.tune,
     Icons.fact_check_outlined,
     Icons.dashboard_outlined,
+    Icons.playlist_add_check_rounded,
   ];
   late final api = OyudentApi(widget.token);
   List<Map<String, dynamic>> branches = [], catalog = [];
   List<_ProductGroup> groups = [];
-  final examples = <String, _WarehouseExample>{};
+  final books = <String, _CountBook>{};
+
   List<Map<String, dynamic>> stockRows = [];
   String? branch, issue;
   int tab = 4, revision = 0;
@@ -41,12 +56,14 @@ class _WarehouseHomeState extends State<WarehouseHome> {
     try {
       final data = await Future.wait([
         api.get('/branch/ref'),
-        api.get('/product/list?no_paginate=1&sort=-created_at,-id'),
+        api
+            .get('/product/list?no_paginate=1&sort=-created_at,-id')
+            .catchError(
+              (_) => <String, dynamic>{'data': [], 'unavailable': true},
+            ),
       ]);
       if (!mounted || version != revision) return;
-      final locations = _asMapList(data.first)
-          .where((b) => b['id'] != null)
-          .toList();
+      final locations = _branchRefs(data.first);
       final products = _asMapList(data.last);
       final id = locations.any((b) => b['id'].toString() == branch)
           ? branch
@@ -65,6 +82,11 @@ class _WarehouseHomeState extends State<WarehouseHome> {
         groups = _ProductGroup.byProduct(_mergeWarehouseStock(products, stock));
         busy = false;
       });
+      if (data.last['unavailable'] == true && mounted)
+        _notice(
+          context,
+          'Каталог ачаалагдсангүй. Зөвхөн үлдэгдэлтэй барааг харуулж байна.',
+        );
     } catch (e) {
       if (mounted && version == revision)
         setState(() {
@@ -80,11 +102,20 @@ class _WarehouseHomeState extends State<WarehouseHome> {
   _OperationsHub get hub => _OperationsHub(
     key: ValueKey(branch),
     api: api,
-    refresh: () => load(),
+    refresh: () {
+      if (mounted) load();
+    },
+    book: books.putIfAbsent(
+      branch!,
+      () => _CountBook(
+        'oyudent.count.v1.${jsonEncode([widget.userId ?? widget.userName, branch])}',
+      ),
+    ),
+    products: [for (final g in groups) ...g.lines],
     stock: stockRows,
     branches: branches,
     branchId: branch!,
-    example: examples.putIfAbsent(branch!, _WarehouseExample.new),
+
     userName: widget.userName,
   );
 
@@ -112,8 +143,30 @@ class _WarehouseHomeState extends State<WarehouseHome> {
         location: branchName(
           branches.firstWhere((b) => b['id'].toString() == branch),
         ),
-        demo: false,
-        traceLot: (code) => hub.open(context, _WarehouseTool.trace, lot: code),
+        openInvoice: (row) {
+          final id = _orderInvoiceId(row).toString();
+          final selected = branch!;
+          Navigator.push<void>(
+            context,
+            MaterialPageRoute(
+              builder: (_) => _InvoiceProducts(
+                incoming: true,
+                title: (row['invoice_number'] ?? id).toString(),
+                info: 'Орлогын баримт',
+                load: () => _invoiceLines(api, selected, id),
+              ),
+            ),
+          );
+        },
+        summary: _CostBanner(
+          key: ValueKey((branch, stockRows)),
+          api: api,
+          branch: branch!,
+          rows: stockRows,
+          onInvoices: () => setState(() => tab = 1),
+        ),
+        onCount: (query, missing) => hub.startCount(context, query, missing),
+        traceLot: (code) => hub.trace(context, code),
       );
     if (tab == 3) return hub;
     if (tab == 1)
@@ -147,16 +200,43 @@ class _WarehouseHomeState extends State<WarehouseHome> {
 
   @override
   Widget build(BuildContext context) {
-    const order = [4, 0, 1, 3, 2];
+    const order = [4, 0, 1, 5, 3, 2];
     final wide = MediaQuery.sizeOf(context).width >= 980;
     return _WarehouseLayout(
       user: widget.userName,
       selected: order.indexOf(tab),
       entries: [for (final i in order) (title: labels[i], icon: icons[i])],
-      onSelect: (index) => setState(() => tab = order[index]),
+      onSelect: (index) {
+        if (order[index] == 5) {
+          if (!busy && issue == null && branch != null) {
+            hub.startCount(context, '', false);
+          } else {
+            _notice(
+              context,
+              busy
+                  ? 'Үлдэгдэл ачаалж байна.'
+                  : 'Салбарын үлдэгдлийг шинэчилнэ үү.',
+            );
+          }
+          return;
+        }
+        setState(() => tab = order[index]);
+      },
       onExit: () => Navigator.of(
         context,
       ).pushReplacement(MaterialPageRoute(builder: (_) => const LoginPage())),
+      onCompare: tab == 4 && !busy && issue == null && branches.isNotEmpty
+          ? () => Navigator.push<void>(
+              context,
+              MaterialPageRoute(
+                builder: (_) => _BranchOverview(
+                  api: api,
+                  branches: branches,
+                  catalog: catalog,
+                ),
+              ),
+            )
+          : null,
       actions: [
         if (branches.isNotEmpty)
           SizedBox(

@@ -29,21 +29,60 @@ class _IncomingInvoicesPageState extends State<IncomingInvoicesPage> {
     _load();
   }
 
+  bool outgoing = false;
+  int listRevision = 0;
+  String query = '';
   Future<void> _load() async {
+    final version = ++listRevision;
+    final branch = widget.initialBranchId;
     setState(() {
       loading = true;
       error = null;
     });
     try {
+      final route = outgoing ? '/order/list' : '/in-invoice/list';
       final body = await api.get(
-        '/in-invoice/list?no_paginate=1&sort=-created_at,-id',
+        '$route?no_paginate=1&sort=-created_at,-id${branch == null ? '' : '&branch_id=${Uri.encodeQueryComponent(branch)}'}',
       );
-      if (mounted) setState(() => invoices = _asMapList(body));
+      if (mounted && listRevision == version)
+        setState(
+          () =>
+              invoices = _asMapList(body)
+                  .where((r) => branch == null || _atBranch(r, branch))
+                  .toList(),
+        );
     } catch (e) {
-      if (mounted) setState(() => error = '$e');
+      if (mounted && listRevision == version) setState(() => error = '$e');
     } finally {
-      if (mounted) setState(() => loading = false);
+      if (mounted && listRevision == version) setState(() => loading = false);
     }
+  }
+
+  void openInvoice(_Row invoice) {
+    final id =
+        (invoice['id'] ??
+                (outgoing ? invoice['order_id'] : invoice['in_invoice_id']) ??
+                '')
+            .toString();
+    final branch = (widget.initialBranchId ?? invoice['branch_id'] ?? '')
+        .toString();
+    final sale = outgoing;
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _InvoiceProducts(
+          title: _invoiceTitle(invoice),
+          info: _joinFields([
+            sale ? 'Зарлага' : 'Орлого',
+            invoice['branch_name'],
+            _invoiceDate(invoice),
+            invoice['company_name'],
+          ]),
+          incoming: !sale,
+          load: () => _invoiceLines(api, branch, id, outgoing: sale),
+        ),
+      ),
+    );
   }
 
   _IncomingReceipt? lastReceipt;
@@ -107,10 +146,10 @@ class _IncomingInvoicesPageState extends State<IncomingInvoicesPage> {
     });
     try {
       final id = invoice['id'].toString();
-      final details = _asMapList(
-        await api.get(
-          '/in-invoice/stock-detail/list?no_paginate=1&in_invoice_id=${Uri.encodeQueryComponent(id)}',
-        ),
+      final details = await _invoiceLines(
+        api,
+        (widget.initialBranchId ?? invoice['branch_id']).toString(),
+        id,
       );
       if (!mounted || revision != checkRevision) return;
       if (details.isEmpty) throw Exception('Баримтын барааны мөр олдсонгүй.');
@@ -142,29 +181,19 @@ class _IncomingInvoicesPageState extends State<IncomingInvoicesPage> {
     }
   }
 
-  late String? branchFilter = widget.initialBranchId;
-  @override
-  void didUpdateWidget(IncomingInvoicesPage oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.initialBranchId != widget.initialBranchId)
-      branchFilter = widget.initialBranchId;
-  }
-
   @override
   Widget build(BuildContext context) {
-    final branches = {
-      for (final b in widget.branches)
-        if (b['id'] != null) b['id'].toString(): _refName(b),
-      for (final r in invoices)
-        if (r['branch_id'] != null)
-          r['branch_id'].toString(): (r['branch_name'] ?? r['branch_id'])
-              .toString(),
-    };
+    final terms = _searchTerms(query);
     final visible = invoices
         .where(
-          (r) =>
-              branchFilter == null ||
-              r['branch_id']?.toString() == branchFilter,
+          (r) => terms.every(
+            _joinFields([
+              _invoiceTitle(r),
+              _invoiceDate(r),
+              r['company_name'],
+              r['branch_name'],
+            ]).toLowerCase().contains,
+          ),
         )
         .toList();
     final addReceipt = FilledButton.icon(
@@ -187,66 +216,87 @@ class _IncomingInvoicesPageState extends State<IncomingInvoicesPage> {
     );
     return Column(
       children: [
-        _TopBar(
-          title: 'Орлогын баримт',
-          subtitle: 'Агуулахад бараа хүлээн авч, орлогын баримт бүртгэнэ.',
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              addReceipt,
-              IconButton(
-                tooltip: 'Хоёр агуулахаас хайх',
-                icon: const Icon(Icons.warehouse_outlined),
-                onPressed: widget.apiToken.isEmpty
-                    ? null
-                    : () => showDialog(
-                        context: context,
-                        builder: (_) => _WarehouseSearch(widget.apiToken),
-                      ),
-              ),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.document_scanner_outlined),
-                label: const Text('PI импортлох'),
-                onPressed: widget.apiToken.isEmpty
-                    ? null
-                    : () async {
-                        final saved = await Navigator.push<_IncomingReceipt>(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => _PiReview(
-                              token: widget.apiToken,
-                              branch: widget.initialBranchId,
-                              reload: widget.onReload,
-                            ),
-                          ),
-                        );
-                        if (saved != null && mounted) await _afterSave(saved);
-                      },
-              ),
-              IconButton(
-                onPressed: loading ? null : _load,
-                tooltip: 'Шинэчлэх',
-                icon: const Icon(Icons.refresh),
-              ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: DropdownButton<String>(
-            isExpanded: true,
-            value: branchFilter ?? '',
-            items: [
-              const DropdownMenuItem(value: '', child: Text('Бүх салбар')),
-              if (branchFilter != null && !branches.containsKey(branchFilter))
-                DropdownMenuItem(
-                  value: branchFilter!,
-                  child: Text(branchFilter!),
+        if (!outgoing)
+          _TopBar(
+            title: 'Орлогын баримт',
+            subtitle: 'Агуулахад бараа хүлээн авч, орлогын баримт бүртгэнэ.',
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                addReceipt,
+                IconButton(
+                  tooltip: 'Хоёр агуулахаас хайх',
+                  icon: const Icon(Icons.warehouse_outlined),
+                  onPressed: widget.apiToken.isEmpty
+                      ? null
+                      : () => showDialog(
+                          context: context,
+                          builder: (_) => _WarehouseSearch(widget.apiToken),
+                        ),
                 ),
-              for (final e in branches.entries)
-                DropdownMenuItem(value: e.key, child: Text(e.value)),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.document_scanner_outlined),
+                  label: const Text('PI импортлох'),
+                  onPressed: widget.apiToken.isEmpty
+                      ? null
+                      : () async {
+                          final saved = await Navigator.push<_IncomingReceipt>(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => _PiReview(
+                                token: widget.apiToken,
+                                branch: widget.initialBranchId,
+                                reload: widget.onReload,
+                              ),
+                            ),
+                          );
+                          if (saved != null && mounted) await _afterSave(saved);
+                        },
+                ),
+                IconButton(
+                  onPressed: loading ? null : _load,
+                  tooltip: 'Шинэчлэх',
+                  icon: const Icon(Icons.refresh),
+                ),
+              ],
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          child: Row(
+            children: [
+              DropdownButton<bool>(
+                value: outgoing,
+                items: const [
+                  DropdownMenuItem(value: false, child: Text('Орлогын баримт')),
+                  DropdownMenuItem(value: true, child: Text('Зарлагын баримт')),
+                ],
+                onChanged: (v) {
+                  if (v != null && v != outgoing) {
+                    setState(() {
+                      outgoing = v;
+                      feedback = null;
+                      query = '';
+                      checkRevision++;
+                      checking = false;
+                    });
+                    _load();
+                  }
+                },
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  key: ValueKey(outgoing),
+                  onChanged: (s) => setState(() => query = s),
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    hintText: 'Дугаар, огноо',
+                    isDense: true,
+                  ),
+                ),
+              ),
             ],
-            onChanged: (v) => setState(() => branchFilter = v == '' ? null : v),
           ),
         ),
         if (feedback != null)
@@ -273,13 +323,13 @@ class _IncomingInvoicesPageState extends State<IncomingInvoicesPage> {
           ),
         Expanded(
           child: loading
-              ? const _BusyBar('Орлогын баримтыг ачаалж байна…')
+              ? const _BusyBar('Нэхэмжлэх ачаалж байна…')
               : error != null
               ? Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text('Орлогын баримтыг ачаалж чадсангүй: $error'),
+                      Text('Нэхэмжлэх ачаалж чадсангүй: $error'),
                       const SizedBox(height: 8),
                       FilledButton(
                         onPressed: _load,
@@ -289,81 +339,122 @@ class _IncomingInvoicesPageState extends State<IncomingInvoicesPage> {
                   ),
                 )
               : visible.isEmpty
-              ? const Center(child: Text('Орлогын баримт бүртгэгдээгүй байна.'))
+              ? const Center(child: Text('Нэхэмжлэх олдсонгүй.'))
               : ListView.separated(
-                  padding: const EdgeInsets.all(24),
+                  padding: const EdgeInsets.all(14),
                   itemCount: visible.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 10),
                   itemBuilder: (context, index) {
                     final invoice = visible[index];
-                    return Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: panelColor,
-                        border: Border.all(color: lineColor),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Row(
-                        children: [
-                          IconButton(
-                            tooltip: 'Баримтын үлдэгдэл шалгах',
-                            onPressed: checking || invoice['id'] == null
-                                ? null
-                                : () => _inspect(invoice),
-                            icon: const Icon(Icons.inventory_outlined),
-                          ),
-                          IconButton(
-                            tooltip: 'Орлогын баримт засах',
-                            icon: const Icon(Icons.edit_outlined),
-                            onPressed: invoice['id'] == null
-                                ? null
-                                : () async {
-                                    final saved =
-                                        await showDialog<_IncomingReceipt>(
-                                          barrierDismissible: false,
-                                          context: context,
-                                          builder: (_) =>
-                                              _IncomingInvoiceDialog(
-                                                invoice: invoice,
-                                                apiToken: widget.apiToken,
-                                                initialBranchId:
-                                                    widget.initialBranchId,
-                                                onProductSaved: widget.onReload,
-                                              ),
-                                        );
-                                    if (saved != null && mounted)
-                                      await _afterSave(saved);
-                                  },
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  (invoice['invoice_number'] ?? 'Нэхэмжлэх')
-                                      .toString(),
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    color: ink,
+                    final amount = _amount(
+                      invoice['total_gross_amount'] ??
+                          invoice['gross_amount_after'] ??
+                          invoice['total'],
+                    );
+                    return Card(
+                      shape: _panelShape,
+                      clipBehavior: Clip.antiAlias,
+                      margin: EdgeInsets.zero,
+                      child: InkWell(
+                        onTap: () => openInvoice(invoice),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(15, 12, 10, 10),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      _invoiceTitle(invoice),
+                                      style: const TextStyle(
+                                        color: ink,
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  '${invoice['branch_name'] ?? 'Салбар'} · ${invoice['invoice_date'] ?? ''}',
-                                  style: const TextStyle(
-                                    color: muted,
-                                    fontSize: 11,
+                                  if (amount != null)
+                                    Text(
+                                      _mnt(amount),
+                                      style: const TextStyle(
+                                        color: _accent,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  const Icon(
+                                    Icons.chevron_right,
+                                    color: _subtle,
                                   ),
+                                ],
+                              ),
+                              Text(
+                                _joinFields([
+                                  _invoiceDate(invoice),
+                                  invoice['branch_name'],
+                                  invoice['company_name'],
+                                  invoice['status_name'],
+                                ]),
+                                style: const TextStyle(
+                                  color: muted,
+                                  fontSize: 13,
                                 ),
-                              ],
-                            ),
+                              ),
+                              Row(
+                                children: [
+                                  const Expanded(
+                                    child: Text(
+                                      'Бараа харах',
+                                      style: TextStyle(
+                                        color: _accent,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                  if (!outgoing) ...[
+                                    IconButton(
+                                      tooltip: 'Баримтын үлдэгдэл шалгах',
+                                      onPressed:
+                                          checking || invoice['id'] == null
+                                          ? null
+                                          : () => _inspect(invoice),
+                                      icon: const Icon(
+                                        Icons.inventory_outlined,
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Орлогын баримт засах',
+                                      icon: const Icon(Icons.edit_outlined),
+                                      onPressed: invoice['id'] == null
+                                          ? null
+                                          : () async {
+                                              final saved =
+                                                  await showDialog<
+                                                    _IncomingReceipt
+                                                  >(
+                                                    barrierDismissible: false,
+                                                    context: context,
+                                                    builder: (_) =>
+                                                        _IncomingInvoiceDialog(
+                                                          invoice: invoice,
+                                                          apiToken:
+                                                              widget.apiToken,
+                                                          initialBranchId: widget
+                                                              .initialBranchId,
+                                                          onProductSaved:
+                                                              widget.onReload,
+                                                        ),
+                                                  );
+                                              if (saved != null && mounted)
+                                                await _afterSave(saved);
+                                            },
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ],
                           ),
-                          Text(
-                            '₮${_money(_asInt(invoice['total_gross_amount'] ?? invoice['total']).toDouble())}',
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                        ],
+                        ),
                       ),
                     );
                   },
@@ -1112,7 +1203,7 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
         width: 950,
         height: 750,
         child: loading
-            ? const _BusyBar('Орлогын баримтыг ачаалж байна…')
+            ? const _BusyBar('Нэхэмжлэх ачаалж байна…')
             : AbsorbPointer(
                 absorbing: saving,
                 child: Column(

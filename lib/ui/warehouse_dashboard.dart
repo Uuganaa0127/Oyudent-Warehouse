@@ -56,22 +56,17 @@ class _WarehouseBrand extends StatelessWidget {
 }
 
 class _DataLabel extends StatelessWidget {
-  const _DataLabel({required this.demo});
-  final bool demo;
+  const _DataLabel();
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
     decoration: BoxDecoration(
-      color: demo ? warningSurface : activeSurface,
+      color: activeSurface,
       borderRadius: BorderRadius.circular(7),
     ),
     child: Text(
-      demo ? _exampleLabel : 'API · Бодит',
-      style: TextStyle(
-        color: demo ? warningInk : green,
-        fontSize: 11,
-        fontWeight: FontWeight.w700,
-      ),
+      'API · Бодит',
+      style: TextStyle(color: green, fontSize: 11, fontWeight: FontWeight.w700),
     ),
   );
 }
@@ -85,16 +80,16 @@ class _WarehouseLayout extends StatelessWidget {
     required this.onExit,
     required this.actions,
     required this.body,
-    this.demo = false,
+    this.onCompare,
   });
   final String user;
   final int selected;
   final List<({String title, IconData icon})> entries;
   final ValueChanged<int> onSelect;
   final VoidCallback onExit;
+  final VoidCallback? onCompare;
   final List<Widget> actions;
   final Widget body;
-  final bool demo;
 
   Widget navigation(BuildContext context, {bool drawer = false}) {
     return SafeArea(
@@ -118,11 +113,7 @@ class _WarehouseLayout extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.fromLTRB(14, 22, 4, 9),
                         child: Text(
-                          i == 0
-                              ? 'АГУУЛАХ'
-                              : demo
-                              ? 'УДИРДЛАГА'
-                              : 'ХЯНАЛТ БА ТОХИРГОО',
+                          i == 0 ? 'АГУУЛАХ' : 'ХЯНАЛТ БА ТОХИРГОО',
                           style: const TextStyle(
                             fontWeight: FontWeight.w600,
                             fontSize: 11,
@@ -198,7 +189,7 @@ class _WarehouseLayout extends StatelessWidget {
                     ),
                   ),
                   IconButton(
-                    tooltip: demo ? 'Жишээнээс гарах' : 'Гарах',
+                    tooltip: 'Гарах',
                     onPressed: () {
                       if (drawer) Navigator.pop(context);
                       onExit();
@@ -221,9 +212,21 @@ class _WarehouseLayout extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 980;
+    final narrow = MediaQuery.sizeOf(context).width < 700;
+    final compare = TextButton.icon(
+      key: const ValueKey('compare-branches'),
+      icon: const Icon(Icons.compare_arrows_rounded, size: 21),
+      label: const Text('Oyudent ↔ Centech'),
+      style: TextButton.styleFrom(
+        foregroundColor: _accent,
+        backgroundColor: _softGreen,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+      ),
+      onPressed: onCompare,
+    );
     final title = switch (entries[selected].title) {
       'Тойм' => 'Үлдэгдлийн тойм',
-      'Орлого' => 'Орлогын баримт',
+      'Орлого' => 'Нэхэмжлэх',
       'Хяналт' => 'Агуулахын хяналт',
       _ => entries[selected].title,
     };
@@ -259,17 +262,17 @@ class _WarehouseLayout extends StatelessWidget {
                           ),
                         Expanded(
                           child: Text(
-                            wide
-                                ? title
-                                : demo
-                                ? 'Агуулах'
-                                : entries[selected].title,
+                            wide ? title : entries[selected].title,
                             style: _heading.copyWith(fontSize: wide ? 26 : 17),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        if (!demo && wide)
+                        if (!narrow && onCompare != null) ...[
+                          compare,
+                          const SizedBox(width: 14),
+                        ],
+                        if (wide)
                           const Padding(
                             padding: EdgeInsets.only(right: 10),
                             child: Icon(
@@ -279,20 +282,14 @@ class _WarehouseLayout extends StatelessWidget {
                             ),
                           ),
                         ...actions,
-                        if (demo)
-                          TextButton.icon(
-                            onPressed: onExit,
-                            style: TextButton.styleFrom(
-                              foregroundColor: _accent,
-                            ),
-                            icon: const Icon(Icons.login_rounded, size: 18),
-                            label: Text(
-                              Navigator.canPop(context) ? 'Буцах' : 'Нэвтрэх',
-                            ),
-                          ),
                       ],
                     ),
                   ),
+                  if (narrow && onCompare != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                      child: SizedBox(width: double.infinity, child: compare),
+                    ),
                   Expanded(child: body),
                 ],
               ),
@@ -300,7 +297,7 @@ class _WarehouseLayout extends StatelessWidget {
           ],
         ),
       ),
-      bottomNavigationBar: wide || demo
+      bottomNavigationBar: wide
           ? null
           : NavigationBar(
               height: 64,
@@ -396,16 +393,16 @@ class _StockLine {
   ].join(' ').toLowerCase();
 }
 
-String _warehouseCsv(List<_StockLine> lines, String location, bool demo) {
-  String escape(String value) {
-    // Spreadsheet programs can interpret untrusted names and codes as formulas.
-    final safe = RegExp(r'^\s*[=+@-]').hasMatch(value) ? "'$value" : value;
-    return '"${safe.replaceAll('"', '""')}"';
-  }
+String _csvField(String value) {
+  // Spreadsheet programs can interpret untrusted names and codes as formulas.
+  final safe = RegExp(r'^\s*[=+@-]').hasMatch(value) ? "'$value" : value;
+  return '"${safe.replaceAll('"', '""')}"';
+}
 
+String _warehouseCsv(List<_StockLine> lines, String location) {
   final result = StringBuffer('\ufeff');
   void add(List<String> fields) =>
-      result.write('${fields.map(escape).join(',')}\r\n');
+      result.write('${fields.map(_csvField).join(',')}\r\n');
   add([
     'Эх сурвалж',
     'Салбар',
@@ -421,7 +418,7 @@ String _warehouseCsv(List<_StockLine> lines, String location, bool demo) {
   ]);
   for (final l in lines) {
     add([
-      demo ? _exampleLabel : 'API',
+      'API',
       location,
       l.product.name,
       l.variant,
@@ -442,13 +439,17 @@ class _StockDashboard extends StatefulWidget {
     super.key,
     required this.rows,
     required this.traceLot,
+    required this.onCount,
     required this.location,
-    required this.demo,
+    required this.summary,
+    required this.openInvoice,
   });
   final List<Product> rows;
   final ValueChanged<String> traceLot;
+  final void Function(String query, bool missing) onCount;
   final String location;
-  final bool demo;
+  final Widget summary;
+  final ValueChanged<_Row> openInvoice;
   @override
   State<_StockDashboard> createState() => _StockDashboardState();
 }
@@ -506,10 +507,9 @@ class _StockDashboardState extends State<_StockDashboard> {
 
   Future<void> export(List<_StockLine> visible) async {
     try {
-      final csv = _warehouseCsv(visible, widget.location, widget.demo);
+      final csv = _warehouseCsv(visible, widget.location);
       await FilePicker.platform.saveFile(
-        fileName:
-            'oyudent-${widget.demo ? "example" : "stock"}-${_opsDate(DateTime.now())}.csv',
+        fileName: 'oyudent-stock-${_opsDate(DateTime.now())}.csv',
         bytes: Uint8List.fromList(utf8.encode(csv)),
       );
     } catch (e) {
@@ -711,7 +711,7 @@ class _StockDashboardState extends State<_StockDashboard> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _DataLabel(demo: widget.demo),
+              const _DataLabel(),
               for (final entry in info.entries)
                 if (entry.value.isNotEmpty)
                   Padding(
@@ -743,6 +743,22 @@ class _StockDashboardState extends State<_StockDashboard> {
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Хаах'),
           ),
+          if ((_orderInvoiceId(line.product.apiStock ?? {}) ?? '')
+              .toString()
+              .isNotEmpty)
+            TextButton.icon(
+              icon: const Icon(Icons.receipt_long_outlined),
+              label: Text(
+                _joinFields([
+                  'Нэхэмжлэх',
+                  line.product.apiStock?['invoice_number'],
+                ]),
+              ),
+              onPressed: () {
+                Navigator.pop(ctx);
+                widget.openInvoice(line.product.apiStock!);
+              },
+            ),
           if (line.lot.isNotEmpty)
             FilledButton.icon(
               icon: const Icon(Icons.manage_search),
@@ -803,6 +819,17 @@ class _StockDashboardState extends State<_StockDashboard> {
               ),
       ),
     );
+    final countButton = FilledButton.tonalIcon(
+      style: FilledButton.styleFrom(
+        backgroundColor: _softGreen,
+        foregroundColor: _accent,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+      ),
+      icon: const Icon(Icons.fact_check_outlined, size: 19),
+      label: const Text('Тоолох'),
+      onPressed: () => widget.onCount(search.text.trim(), false),
+    );
     final buttonStyle = OutlinedButton.styleFrom(
       foregroundColor: _navy,
       side: const BorderSide(color: _rule),
@@ -829,6 +856,8 @@ class _StockDashboardState extends State<_StockDashboard> {
                 Expanded(child: field),
                 if (!compact) ...[
                   const SizedBox(width: 12),
+                  countButton,
+                  const SizedBox(width: 8),
                   OutlinedButton.icon(
                     style: buttonStyle,
                     onPressed: options,
@@ -868,7 +897,7 @@ class _StockDashboardState extends State<_StockDashboard> {
                 ],
               ],
             ),
-            if (active || compact)
+            if (active)
               Row(
                 children: [
                   Expanded(
@@ -885,23 +914,34 @@ class _StockDashboardState extends State<_StockDashboard> {
                       style: const TextStyle(color: _subtle, fontSize: 12),
                     ),
                   ),
-                  if (active)
-                    TextButton(
-                      onPressed: resetFilters,
-                      child: const Text('Цэвэрлэх'),
+                  TextButton(
+                    onPressed: resetFilters,
+                    child: const Text('Цэвэрлэх'),
+                  ),
+                ],
+              ),
+            if (compact)
+              Row(
+                children: [
+                  countButton,
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      active ? '' : '${visible.length} мөр',
+                      style: const TextStyle(color: _subtle, fontSize: 12),
+                      overflow: TextOverflow.ellipsis,
                     ),
-                  if (compact) ...[
-                    IconButton(
-                      tooltip: 'Шүүлт ба эрэмбэ',
-                      onPressed: options,
-                      icon: const Icon(Icons.tune_rounded, size: 21),
-                    ),
-                    IconButton(
-                      tooltip: 'CSV татах',
-                      onPressed: visible.isEmpty ? null : () => export(visible),
-                      icon: const Icon(Icons.download_rounded, size: 21),
-                    ),
-                  ],
+                  ),
+                  IconButton(
+                    tooltip: 'Шүүлт ба эрэмбэ',
+                    onPressed: options,
+                    icon: const Icon(Icons.tune_rounded, size: 21),
+                  ),
+                  IconButton(
+                    tooltip: 'CSV татах',
+                    onPressed: visible.isEmpty ? null : () => export(visible),
+                    icon: const Icon(Icons.download_rounded, size: 21),
+                  ),
                 ],
               ),
           ],
@@ -1055,8 +1095,8 @@ class _StockDashboardState extends State<_StockDashboard> {
     );
     final description = Row(
       children: [
-        if (l.product.imageUrl != null || widget.demo) ...[
-          _ItemThumbnail(product: l.product, example: widget.demo),
+        if (l.product.imageUrl != null) ...[
+          _ItemThumbnail(product: l.product),
           const SizedBox(width: 12),
         ],
         Expanded(child: name),
@@ -1217,7 +1257,8 @@ class _StockDashboardState extends State<_StockDashboard> {
         padding: EdgeInsets.fromLTRB(padding, 0, padding, compact ? 6 : 22),
         child: Column(
           children: [
-            if (box.maxHeight > 450) ...[
+            if (box.maxHeight > 320) ...[widget.summary, SizedBox(height: gap)],
+            if (box.maxHeight > (compact ? 530 : 440)) ...[
               metrics,
               SizedBox(height: compact ? 12 : 20),
             ],
@@ -1244,6 +1285,20 @@ class _StockDashboardState extends State<_StockDashboard> {
                                     ),
                                     const SizedBox(height: 8),
                                     const Text('Тохирох бараа олдсонгүй.'),
+                                    if (terms.isNotEmpty &&
+                                        !rows.any(
+                                          (l) => terms.every(l.search.contains),
+                                        ))
+                                      TextButton.icon(
+                                        icon: const Icon(
+                                          Icons.add_a_photo_outlined,
+                                        ),
+                                        label: const Text('Барааны хүсэлт'),
+                                        onPressed: () => widget.onCount(
+                                          search.text.trim(),
+                                          true,
+                                        ),
+                                      ),
                                     if (active)
                                       TextButton(
                                         onPressed: resetFilters,
@@ -1393,9 +1448,8 @@ class _WarehouseIllustration extends CustomPainter {
 }
 
 class _ItemThumbnail extends StatelessWidget {
-  const _ItemThumbnail({required this.product, required this.example});
+  const _ItemThumbnail({required this.product});
   final Product product;
-  final bool example;
   @override
   Widget build(BuildContext context) => Container(
     width: 44,
@@ -1406,106 +1460,11 @@ class _ItemThumbnail extends StatelessWidget {
       borderRadius: BorderRadius.circular(9),
       border: Border.all(color: const Color(0xffe8edf2)),
     ),
-    child: example
-        ? CustomPaint(painter: _SamplePackaging(product.reference))
-        : Image.network(
-            product.imageUrl!,
-            fit: BoxFit.contain,
-            errorBuilder: (_, error, stack) =>
-                const Icon(Icons.inventory_2_outlined, color: _subtle),
-          ),
+    child: Image.network(
+      product.imageUrl!,
+      fit: BoxFit.contain,
+      errorBuilder: (_, error, stack) =>
+          const Icon(Icons.inventory_2_outlined, color: _subtle),
+    ),
   );
-}
-
-// Small sample illustrations are only shown for the demo catalog.
-class _SamplePackaging extends CustomPainter {
-  const _SamplePackaging(this.sku);
-  final String sku;
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.scale(size.width / 40, size.height / 40);
-    final brush = Paint();
-    const dark = Color(0xff344359),
-        white = Color(0xffffffff),
-        silver = Color(0xffc3ced9);
-    final accent = switch (sku) {
-      'BOND-05' => const Color(0xff1d91bc),
-      'FLOW-A1' => const Color(0xffa790d2),
-      'FLOW-A2' => const Color(0xff00a2a0),
-      'CEM-02' => const Color(0xffdd8156),
-      'TEMP-01' => const Color(0xff298878),
-      'SIL-01' => const Color(0xff4072c4),
-      _ => const Color(0xff6580b0),
-    };
-    void block(
-      double left,
-      double top,
-      double w,
-      double h,
-      Color color, {
-      double radius = 1,
-    }) {
-      final rect = Rect.fromLTWH(left, top, w, h);
-      brush.color = Colors.white;
-      brush.shader = ui.Gradient.linear(
-        rect.topLeft,
-        rect.topRight,
-        [
-          Color.lerp(color, Colors.black, .17)!,
-          Color.lerp(color, Colors.white, .22)!,
-          color,
-          Color.lerp(color, Colors.black, .2)!,
-        ],
-        const [0, .32, .65, 1],
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(rect, Radius.circular(radius)),
-        brush,
-      );
-      brush.shader = null;
-    }
-
-    canvas.drawOval(
-      const Rect.fromLTWH(8, 32, 25, 4),
-      brush..color = const Color(0x190f263a),
-    );
-    if (sku.startsWith('FLOW')) {
-      canvas.translate(20, 20);
-      canvas.rotate(.72);
-      block(-2, -21, 4, 14, dark);
-      block(-6, -21, 12, 2, dark);
-      block(-8, -12, 16, 2, dark);
-      block(-5, -10, 10, 23, dark, radius: 2);
-      block(-5, -7, 10, 15, white);
-      block(-5, -4, 10, 6, accent);
-      block(-2, 12, 4, 5, dark);
-      block(-1, 16, 2, 6, silver);
-    } else if (sku == 'DISC-12') {
-      for (final offset in [0.0, 7.0]) {
-        final center = Offset(16 + offset, 23 - offset);
-        canvas.drawCircle(center, 11, brush..color = dark);
-        canvas.drawCircle(
-          center.translate(0, -1),
-          10,
-          brush..color = offset == 0 ? accent : const Color(0xffdbac68),
-        );
-        canvas.drawCircle(center.translate(0, -1), 3, brush..color = white);
-        canvas.drawCircle(center.translate(0, -1), 1.6, brush..color = dark);
-      }
-    } else if (sku == 'TEMP-01' || sku == 'SIL-01') {
-      block(7, 14, 26, 20, white, radius: 4);
-      block(6, 9, 28, 8, accent, radius: 3);
-      block(7, 20, 26, 7, accent);
-      block(15, 22, 10, 2, white);
-    } else {
-      block(15, 4, 10, 10, dark, radius: 2);
-      block(11, 13, 18, 22, accent, radius: 4);
-      block(11, 17, 18, 13, white);
-      block(11, 22, 18, 5, accent);
-      block(15, 18, 10, 2, dark);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_SamplePackaging old) => old.sku != sku;
 }

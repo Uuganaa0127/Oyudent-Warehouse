@@ -1,32 +1,34 @@
 # Oyudent Warehouse
 
-A separate browser app for Тойм, Бараа, Орлого, Туслах утга, and Хяналт. Sign in with an existing Oyudent admin account. Both phone and desktop use the same API and branch stock as the POS. An internet connection is required.
+A separate browser app for Тойм, Бараа, Орлого, Тооллого, Туслах утга, and Хяналт. Sign in with an existing Oyudent admin account. Both phone and desktop use the same API and branch stock as the POS. An internet connection is required.
 
 ## Run locally
 
-Use Flutter with Dart 3.13.2 or a compatible later 3.x release. Run these commands from the repository root.
+Use Flutter with Dart 3.13.2 or a compatible later 3.x release and Python 3.9+. From this directory, run
 
     flutter pub get
-    flutter run -d chrome
+    flutter test --dart-define=WAREHOUSE_SERVER=true
+    python3 tools/test_warehouse_server.py
+    flutter build web --no-web-resources-cdn --dart-define=WAREHOUSE_SERVER=true
+    python3 tools/warehouse_server.py
 
-To test and build the web app, run
+Open [the sign-in page](http://127.0.0.1:8781/). On Windows, use `py -3` for Python.
 
-    flutter test
-    flutter build web --no-web-resources-cdn
+The local server binds to loopback. It forwards the warehouse app's admin calls to the fixed Oyudent HTTPS API, without storing login credentials. Receiving and editing records affect actual inventory. The server saves count reports in `.warehouse/counts.sqlite3` outside the web root. Keep this directory private and backed up. Each report belongs to the verified user and branch. A retry with unchanged count rows returns the original report.
 
-To serve the build on your computer, run
+## Static deployment
 
-    python3 -m http.server 8781 --bind 127.0.0.1 --directory build/web
+For a separate static deployment, build without `--dart-define=WAREHOUSE_SERVER=true` and serve `build/web` over HTTPS. The API must allow the site's origin and Authorization header. This mode supports browser drafts and CSV, with no local report service. The local server is for a single computer. A shared deployment needs a secured server for the count routes.
 
-On Windows, use `py -3` in place of `python3`. Open [the sign-in page](http://localhost:8781/) or [the example warehouse](http://localhost:8781/?demo=1).
+## Invoices
 
-## Receive sample stock
+Use **Нэхэмжлэх** on **Тойм** or open **Орлого**. Pick **Орлогын баримт** or **Зарлагын баримт**. Search by number, company or date and click a row to see its products, quantity and lot. Incoming lines show the original received quantity when available. Use the separate edit action only to change a receipt.
 
-In the example warehouse, open **Орлого → Орлого нэмэх**. On phones, open **Цэс** first. Search for a product, SKU or lot. Enter quantities for one or more unexpired lots. Select **Шалгах**, then **Орлого хадгалах**. Expand the new receipt to check the before and after quantities. The overview, lot trace and movement history use the updated example balance. Reloading resets the example. No receipt is submitted to the live API in this mode.
+## Compare Oyudent and Centech
 
-## Give staff access on phones and PCs
+Open **Oyudent ↔ Centech** on the dashboard. The comparison is read-only. Use **Үлдэгдэл** to search both inventories and expand a product to see the lots and locations behind its totals. **Агуулах** lists warehouse locations by branch. **Шилжүүлэг** shows transfers whose direction can be established between these two companies. Search by product, lot, invoice or direction.
 
-Serve the contents of `build/web` at the root of an HTTPS website that staff can reach. Open that website in Safari, Chrome, or Edge. On phones use the bottom navigation to switch modules. On larger screens use the left navigation. The branch selector controls the product stock view and the initial receiving branch.
+The signed-in view uses the account’s branch references, available stock, warehouse references and internal transfer report. A dash means a branch was unavailable. Zero means the branch loaded but had no available units for that row. Unassigned locations are only shown when the branch stock identifies them. Select a transfer invoice to see its product lines.
 
 ## Scan a label
 
@@ -40,20 +42,21 @@ Barcode decoding uses the bundled @zxing/library 0.21.3. Its license is in web/v
 
 **Тойм** lists the selected branch's stock by row, including catalog products with no remaining stock. Tap a summary to filter by low quantity, expiry within 30 days or expired stock. A row can meet multiple conditions. The low threshold defaults to five units per row. **Шүүлт** changes the threshold, location, status and sort order. Tap a row to see its details. **CSV татах** exports only the filtered rows. **Шинэчлэх** refreshes current branch stock.
 
-Use **Агуулахын жишээ үзэх** or open **/?demo=1** for a session with sample data. Open **Цэс** on a phone for all example tools.
+**Нийт өртөг** uses the full branch's available quantities multiplied by acquisition unit cost. Missing costs are looked up in the branch's receipt details by stock or receipt, product, variant and warehouse. An ambiguous or unavailable cost is excluded and flagged. Sale prices are never substituted. The dashboard filters affect the product list only.
+
+## Quick counts and missing items
+
+Choose **Тооллого** in navigation or **Тоолох** on the dashboard after signing in. Select a location and search or scan a code. A unique match opens the quantity entry on scan or Enter. Choose the correct lot when there are several matches. Enter the physical count, including zero for an empty shelf. Press Enter or **Хадгалаад үргэлжлүүлэх** for the next item. Check **Зөрүү хянах** to compare the count with the branch stock snapshot.
+
+Browser drafts are separate for each user and branch. Reopening a count after refreshing live stock discards changed rows for recounting. **Тооллого CSV татах** exports the current draft. **Тайлан хадгалах** saves the report to this warehouse server and clears the submitted entries from the draft. Use the history icon **Миний тооллогууд** to review saved counts. Reports are snapshots and do not post inventory adjustments to Oyudent.
+
+If the product is missing, select **Барааны хүсэлт** from count or an empty dashboard search. Attach 1–4 box photos, up to 20 MB each. The product code and lot are optional. The photos are resized on the device. On browsers supporting file sharing, pick a recipient in the share menu. Otherwise download a single JPG with the request and photos and send it manually. Check that the receiving app included the text with the attachments. The **Хүсэлт** tab shows this session’s requests. There is no automatic server submission or delivery confirmation.
 
 ## Warehouse controls
 
-Open **Хяналт** after sign-in. To try all six tools with sample inventory, select **Агуулахын жишээ үзэх** on the sign-in screen. All example screens say **ЖИШЭЭ**. Example changes last for the current preview or signed-in session.
+Under **Хяналт**, choose **Тавиурын тооллого** to record a shelf count in the Oyudent API. **Барааны хөдөлгөөн** displays up to 200 recent shelf changes and counts. Use **Тавиурын байршил** to manage locations and print QR codes, **Хугацааны хяналт** to check expiry dates and **Цувралын мөрдөлт** to trace a lot across authorized branches and delivered orders.
 
-| Tool | Data and actions |
-| --- | --- |
-| Тооллого | Live shelf counts after sign-in. Record expected and counted quantities without posting stock corrections. |
-| Хугацааны хяналт | Live selected-branch stock after sign-in. Filter expired stock or active lots expiring within 30, 60 or 90 days. The earliest usable dated lot by variant is marked for picking. |
-| Барааны хөдөлгөөн | Live shelf history. Shows the latest 200 shelf changes and counts for the selected branch. |
-| Тавиурын байршил | Live. Create and rename shelves, print QR labels, scan a barcode or QR and move part of a lot within one warehouse. |
-| Нөхөн захиалга | Example. Per-SKU suggestions use demand during supplier lead time, safety stock, usable inventory and open purchase orders. |
-| Цувралын мөрдөлт | Live after sign-in. Enter an exact lot number to search available stock at authorized branches and recorded lots in delivered order details. In the example, try L-A201. |
+The **Тооллого** page also links to **Тавиурын тооллого**. This action opens the shelf workflow. It does not send existing draft rows. A shelf count uses the exact stock ID, location and expected quantity from the live shelf list. Saving a shelf count records the difference in the live history without posting an inventory correction.
 
 ## Shelf rollout
 

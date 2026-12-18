@@ -1,3 +1,6 @@
+import 'services/count_storage_stub.dart'
+    if (dart.library.js_interop) 'services/count_storage_web.dart';
+
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/material.dart';
 
@@ -12,6 +15,8 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/foundation.dart' show compute, kIsWeb;
 
 import 'services/invoice_excel.dart';
+import 'services/box_photos_stub.dart'
+    if (dart.library.js_interop) 'services/box_photos_web.dart';
 import 'services/camera_scan_stub.dart'
     if (dart.library.js_interop) 'services/camera_scan_web.dart';
 
@@ -41,8 +46,10 @@ part 'ui/reference_page.dart';
 part 'ui/shared_widgets.dart';
 part 'ui/shipment_pricing.dart';
 part 'ui/warehouse_dashboard.dart';
-part 'ui/warehouse_examples.dart';
-part 'ui/warehouse_receipts.dart';
+part 'ui/branch_overview.dart';
+part 'ui/warehouse_count.dart';
+part 'ui/box_request.dart';
+part 'ui/live_invoices.dart';
 part 'ui/warehouse_home.dart';
 part 'ui/warehouse_lots.dart';
 part 'ui/warehouse_operations.dart';
