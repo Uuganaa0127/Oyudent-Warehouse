@@ -123,6 +123,7 @@ class _WarehouseSearchState extends State<_WarehouseSearch> {
           row['product_code'],
           row['reference'],
           row['lot_number'],
+          row['batch_number'],
           row['lot_no'],
           row['barcode'],
           row['warehouse_name'],

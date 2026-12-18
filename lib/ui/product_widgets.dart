@@ -14,8 +14,7 @@ String _optionDescription(Product p) {
     row['unit_name'],
     row['warehouse_name'],
     if (p.barcode.isNotEmpty) p.barcode,
-    if ((row['lot_number'] ?? row['lot_no']) != null)
-      'Лот: ${row['lot_number'] ?? row['lot_no']}',
+    if (receiptBatchNumber(row).isNotEmpty) 'Лот: ${receiptBatchNumber(row)}',
     if (row['expiration_date'] != null)
       'Дуусах: ${_displayApiDate(row['expiration_date'])}',
   ].where((v) => v != null && v.toString().trim().isNotEmpty).join(' · ');
@@ -105,12 +104,12 @@ class _StockOptionsState extends State<_StockOptions> {
     bool showReceipt = false,
   }) {
     final row = p.apiStock;
-    final lot = row?['lot_number'] ?? row?['lot_no'];
+    final lot = receiptBatchNumber(row);
     final receipt =
         row?['invoice_number'] ?? (row == null ? null : _orderInvoiceId(row));
     final detail = [
       if (showWarehouse) warehouseLabel(p),
-      if (lot != null && lot.toString().isNotEmpty) 'Лот: $lot',
+      if (lot.isNotEmpty) 'Лот: $lot',
       if (row?['expiration_date'] != null)
         'Дуусах: ${_displayApiDate(row?['expiration_date'])}',
       if (showReceipt && receipt != null && receipt.toString().isNotEmpty)

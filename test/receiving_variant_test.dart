@@ -129,7 +129,7 @@ void main() {
             };
           if (path.endsWith('/in-invoice/') && request.method == 'POST') {
             saved = jsonDecode(request.body);
-            data = {'id': 'invoice'};
+            data = 'invoice';
           }
           return http.Response(
             jsonEncode({'data': data, 'status': 'success'}),

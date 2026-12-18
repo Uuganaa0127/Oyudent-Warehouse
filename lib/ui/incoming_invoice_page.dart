@@ -379,6 +379,14 @@ class _IncomingLine {
   String sourcePrice = '', pieces = '1';
   bool pricePerPiece = false;
   String? productId, variantId, warehouseId;
+  String? stockId, originalProductId, originalVariantId, originalWarehouseId;
+  bool? includeInStockReport;
+  String? get matchingStockId =>
+      productId == originalProductId &&
+          variantId == originalVariantId &&
+          warehouseId == originalWarehouseId
+      ? stockId
+      : null;
   List<Map<String, dynamic>> variants = [];
   int variantRequest = 0;
   bool loadingVariants = false, variantFailed = false;
@@ -567,6 +575,8 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
         );
         final refs = <String, List<Map<String, dynamic>>>{};
         for (final row in details) {
+          final originalQuantity = receiptOriginalQuantity(row);
+          if (originalQuantity == 0) continue;
           final id = row['product_id'].toString();
           refs[id] ??= await loadReceivingVariants(api, id);
           if (!mounted) return;
@@ -576,11 +586,16 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
                 ?.toString()
             ..variants = refs[id]!
             ..warehouseId = row['warehouse_id']?.toString();
-          line.quantity.text = (row['quantity'] ?? 0).toString();
+          line.stockId = row['id']?.toString();
+          line.originalProductId = line.productId;
+          line.originalVariantId = line.variantId;
+          line.originalWarehouseId = line.warehouseId;
+          line.includeInStockReport = row['include_in_stock_report'] as bool?;
+          line.quantity.text = originalQuantity.toString();
           line.unitCost.text = (row['unit_cost'] ?? 0).toString();
           line.netPrice.text = (row['net_unit_price'] ?? 0).toString();
           line.grossPrice.text = (row['gross_unit_price'] ?? 0).toString();
-          line.lotNumber.text = (row['note'] ?? '').toString();
+          line.lotNumber.text = receiptBatchNumber(row);
           final date = DateTime.tryParse(row['expiration_date'].toString());
           line.expirationDate = date != null && date.year > 1 ? date : null;
           lines.add(line);
@@ -726,31 +741,26 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
         (double.tryParse(line.grossPrice.text) ?? 0) *
             (double.tryParse(line.quantity.text) ?? 0)),
   );
-  List<Map<String, dynamic>> _invoiceItems() {
-    final grouped = <String, Map<String, dynamic>>{};
-    for (final line in lines) {
-      final date = line.expirationDate?.toIso8601String().substring(0, 10);
-      final item = <String, dynamic>{
-        'branch_id': branchId,
-        'product_id': line.productId,
-        'product_variant_id': line.variantId,
-        'unit_cost': double.tryParse(line.unitCost.text) ?? 0,
-        'net_unit_price': double.tryParse(line.netPrice.text) ?? 0,
-        'gross_unit_price': double.tryParse(line.grossPrice.text) ?? 0,
-        'expiration_date': date == null ? null : '$date 00:00',
-      };
-      final group = grouped.putIfAbsent(
-        jsonEncode(item),
-        () => {...item, 'lines': <Map<String, dynamic>>[]},
-      );
-      (group['lines'] as List).add({
-        'warehouse_id': line.warehouseId,
-        'quantity': num.parse(line.quantity.text.trim()),
-        'note': line.lotNumber.text.trim(),
-      });
-    }
-    return grouped.values.toList();
-  }
+  List<Map<String, dynamic>> _invoiceItems() => buildReceiptItems(
+    lines.map(
+      (line) => ReceiptLineInput(
+        productId: line.productId!,
+        variantId: line.variantId!,
+        warehouseId: line.warehouseId!,
+        quantity: num.parse(line.quantity.text.trim()),
+        unitCost: num.tryParse(line.unitCost.text) ?? 0,
+        netPrice: num.tryParse(line.netPrice.text) ?? 0,
+        grossPrice: num.tryParse(line.grossPrice.text) ?? 0,
+        expirationDate: line.expirationDate == null
+            ? null
+            : '${line.expirationDate!.toIso8601String().substring(0, 10)} 00:00',
+        batchNumber: line.lotNumber.text,
+        stockId: line.matchingStockId,
+        includeInStockReport: line.includeInStockReport,
+      ),
+    ),
+    branchId: branchId,
+  );
 
   Future<void> _save() async {
     if (saving || !detailsReady) return;
@@ -844,11 +854,8 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
         throw const FormatException(
           'Хадгалалт баталгаажаагүй. Дахин илгээхээс өмнө баримтын жагсаалтаа шалгана уу.',
         );
-      final data = response['data'];
       final id =
-          widget.invoice?['id'] ??
-          (data is Map ? (data['in_invoice_id'] ?? data['id']) : null) ??
-          response['id'];
+          widget.invoice?['id']?.toString() ?? receiptResponseId(response);
       if (mounted)
         Navigator.pop(
           context,
@@ -1038,7 +1045,7 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
               TextField(
                 controller: line.lotNumber,
                 decoration: const InputDecoration(
-                  labelText: 'Лот / тэмдэглэл',
+                  labelText: 'Лот / цувралын дугаар',
                   floatingLabelBehavior: FloatingLabelBehavior.always,
                 ),
               ),
@@ -1124,7 +1131,9 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
                                       ),
                                     ),
                                 ],
-                                onChanged: (v) => setState(() => branchId = v),
+                                onChanged: widget.invoice != null
+                                    ? null
+                                    : (v) => setState(() => branchId = v),
                               ),
                               _dateField(
                                 'Баримтын огноо',

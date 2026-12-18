@@ -30,8 +30,7 @@ typedef _DispatchFields = ({String? lot, String? expiry});
 
 final _lotSuffix = RegExp(r'(?:^|\n)\[Падааны лот: ([^\r\n]+)\]$');
 
-String _stockLot(Map? row) =>
-    (row?['lot_number'] ?? row?['lot_no'] ?? '').toString();
+String _stockLot(Map? row) => receiptBatchNumber(row);
 
 ({String note, _DispatchFields fields}) _readDispatchNote(dynamic value) {
   var note = value?.toString() ?? '';

@@ -54,3 +54,15 @@ Open **Хяналт** after sign-in. To try all six tools with sample inventory,
 | Тавиурын байршил | Example. Pick a shelf to see its QR label. Search or scan to locate stock and use the location button to assign a lot to another shelf. |
 | Нөхөн захиалга | Example. Per-SKU suggestions use demand during supplier lead time, safety stock, usable inventory and open purchase orders. |
 | Цувралын мөрдөлт | Live after sign-in. Enter an exact lot number to search available stock at authorized branches and recorded lots in delivered order details. In the example, try L-A201. |
+
+## Receiving API compatibility
+
+Receiving uses the canonical admin-back `batch_number` field. Each existing receipt line carries its `stock_id`; this keeps two lots of the same product, variant and warehouse independent, including lots with different prices or expiry dates. The stock endpoint must return `batch_number` for live lot display and search. Older POS `lot_number`/`lot_no` aliases remain readable.
+
+When editing, the form uses `first_quantity` (original receipt quantity), not `quantity` (remaining stock after sales). For example, receiving 100 units and issuing 30 leaves 70; saving the original receipt unchanged preserves 70. Changing the original receipt to 120 leaves 90. Removing a receipt line reverses the original receipt and retains the subsequent issue history; stock may become negative. A receipt's branch is fixed after creation. Reopen the receipt after saving to see its updated original quantities.
+
+The save response accepts the backend's UUID string in `data` and older object responses. The app uses that ID to check the specific receipt's stock. Product, variant or warehouse changes create a new line instead of reusing another location's stock ID. Existing stock-report inclusion flags are preserved.
+
+Deploy the matching admin-back, Warehouse web build and admin-front receipt editor together. This change adds request/response fields but does not require new database columns. The sample-only tools listed above remain sample-only.
+
+`flutter test` includes receipt contract and sold-receipt editing regressions. For cross-language integration, run the backend package tests with `WAREHOUSE_TEST_DSN` pointing to a disposable PostgreSQL database and `WAREHOUSE_APP_DIR` pointing to this checkout. The backend tests then invoke `tools/receipt_contract_payload.dart`, which uses the exact payload builder used by the screen, before executing real Go receipt handlers. Tests use a temporary schema and roll it back; production data is not used.

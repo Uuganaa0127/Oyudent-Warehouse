@@ -43,6 +43,7 @@ class Product {
       source['scope'],
       source['warehouse_name'],
       source['invoice_number'],
+      source['batch_number'],
       source['lot_no'],
       source['note'],
       source['expiration_date'],
@@ -113,12 +114,7 @@ class Product {
             stock['code'],
           ].whereType<String>().where((v) => v.trim().isNotEmpty).firstOrNull ??
           '',
-      lotNumber:
-          (stock['lot_number'] ??
-                  stock['lot_no'] ??
-                  stock['expiration_date'] ??
-                  '')
-              .toString(),
+      lotNumber: receiptBatchNumber(stock),
       barcode: (stock['barcode'] ?? '').toString(),
       oyudentStock: quantity,
       centechStock: quantity,
