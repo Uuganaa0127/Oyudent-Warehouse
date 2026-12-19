@@ -1,5 +1,7 @@
 """Loopback warehouse web host. Only the Oyudent admin API authenticates users."""
 import hashlib
+import threading
+import box_inbox
 import json
 import math
 import os
@@ -48,8 +50,8 @@ def verified_data(route, auth):
     return body.get("data", body.get("items"))
 
 
-def account(auth, branch):
-    if not branch or not auth.startswith("Bearer ") or not auth[7:].strip():
+def identity(auth):
+    if not auth.startswith("Bearer ") or not auth[7:].strip():
         raise PermissionError()
     user = verified_data("/admin-user/info", auth)
     if not isinstance(user, dict):
@@ -60,11 +62,18 @@ def account(auth, branch):
     refs = verified_data("/branch/ref", auth)
     if isinstance(refs, dict):
         refs = refs.get("items", refs.get("rows", []))
-    if not isinstance(refs, list) or not any(
-        isinstance(r, dict) and str(r.get("id") or r.get("branch_id") or "") == branch for r in refs
-    ):
+    if not isinstance(refs, list):
         raise PermissionError()
-    return str(uid)
+    branches = {str(r.get("id") or r.get("branch_id")) for r in refs
+                if isinstance(r, dict) and (r.get("id") or r.get("branch_id"))}
+    return user, str(uid), branches
+
+
+def account(auth, branch):
+    _, uid, branches = identity(auth)
+    if branch not in branches:
+        raise PermissionError()
+    return uid
 
 
 def valid_rows(rows):
@@ -135,14 +144,19 @@ class Warehouse(SimpleHTTPRequestHandler):
     def serve(self):
         host = self.headers.get("Host")
         port = self.server.server_port
-        if host not in {f"127.0.0.1:{port}", f"localhost:{port}"}:
+        public = os.environ.get("WAREHOUSE_ORIGIN", "").rstrip("/")
+        if host in {f"127.0.0.1:{port}", f"localhost:{port}"}:
+            origin = "http://"+host
+        elif public.startswith("https://") and host and public == "https://"+host:
+            origin = public
+        else:
             return self.send_error(403)
         url = urlsplit(self.path)
         if not url.path.startswith(PREFIX):
             if self.command == "GET":
                 return super().do_GET()
             return self.send_error(405)
-        if self.headers.get("Origin", "http://"+host) != "http://"+host or self.headers.get("Sec-Fetch-Site","same-origin") not in ("same-origin", "none"):
+        if self.headers.get("Origin", origin) != origin or self.headers.get("Sec-Fetch-Site","same-origin") not in ("same-origin", "none"):
             return self.send_error(403)
         try:
             path = url.path[len(PREFIX):]
@@ -150,8 +164,16 @@ class Warehouse(SimpleHTTPRequestHandler):
                 raise ValueError()
             auth = self.headers.get("Authorization","")
             size = int(self.headers.get("Content-Length",0))
-            if size < 0 or size > (16 if path == "counts" else 100)*1024*1024:
+            limit = {"counts":16, "box-requests":28}.get(path,100)
+            if size < 0 or size > limit*1024*1024:
                 return self.send_error(413)
+            if path == "box-requests":
+                if self.command not in ("GET","POST"):
+                    return self.send_error(405)
+                user, uid, branches = identity(auth)
+                payload = json.loads(self.rfile.read(size)) if size else None
+                result = box_inbox.handle(DB,user,uid,branches,self.command,parse_qs(url.query),payload)
+                return self.respond(200,{"status":"success","data":result})
             data = self.rfile.read(size) if size else None
             if path == "counts":
                 if self.command not in ("GET","POST"):
@@ -175,6 +197,8 @@ class Warehouse(SimpleHTTPRequestHandler):
             route = "/" + path + ("?"+url.query if url.query else "")
             code, reply = upstream(route,auth,self.command,data,self.headers.get("Content-Type","application/json"))
             return self.respond(code,reply)
+        except box_inbox.Conflict:
+            return self.respond(409,{"message":"Хүсэлтийн төлөв өөрчлөгдсөн байна. Жагсаалтыг шинэчилнэ үү."})
         except PermissionError:
             return self.respond(403,{"message":"Нэвтрэх эрх эсвэл салбараа шалгана уу."})
         except (ValueError,OverflowError):
@@ -190,4 +214,5 @@ if __name__ == "__main__":
     port = int(os.environ.get("WAREHOUSE_PORT",8781))
     with ThreadingHTTPServer(("127.0.0.1",port),Warehouse) as server:
         print(f"Warehouse listening at http://127.0.0.1:{port}/",flush=True)
+        threading.Thread(target=box_inbox.run,args=(DB,),daemon=True).start()
         server.serve_forever()

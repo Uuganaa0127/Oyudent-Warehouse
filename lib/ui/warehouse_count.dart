@@ -160,6 +160,8 @@ class _QuickCountState extends State<_QuickCount>
       MaterialPageRoute(
         builder: (_) => _BoxForm(
           products: hub.products,
+          api: hub.api,
+          branchId: hub.branchId,
           branch: hub.location,
           worker: hub.userName,
           query: search.text.trim(),

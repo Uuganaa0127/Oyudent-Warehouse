@@ -9,6 +9,7 @@ Use Flutter with Dart 3.13.2 or a compatible later 3.x release and Python 3.9+. 
     flutter pub get
     flutter test --dart-define=WAREHOUSE_SERVER=true
     python3 tools/test_warehouse_server.py
+    python3 tools/test_box_inbox.py
     flutter build web --no-web-resources-cdn --dart-define=WAREHOUSE_SERVER=true
     python3 tools/warehouse_server.py
 
@@ -18,7 +19,7 @@ The local server binds to loopback. It forwards the warehouse app's admin calls 
 
 ## Static deployment
 
-For a separate static deployment, build without `--dart-define=WAREHOUSE_SERVER=true` and serve `build/web` over HTTPS. The API must allow the site's origin and Authorization header. This mode supports browser drafts and CSV, with no local report service. The local server is for a single computer. A shared deployment needs a secured server for the count routes.
+For a separate static deployment, build without `--dart-define=WAREHOUSE_SERVER=true` and serve `build/web` over HTTPS. The API must allow the site's origin and Authorization header. This mode supports browser drafts and CSV, with no local report service. The static build uses the manual photo-sharing flow. To retain direct Oyudent login and enable just the shared inbox, build with `--dart-define=WAREHOUSE_INBOX=true` and serve it with the warehouse Python server.
 
 ## Warehouses and shelves
 
@@ -59,9 +60,17 @@ Browser drafts are separate for each user and branch. Reopening a count after re
 ### Registering an unfamiliar product from a box
 
 1. Open **Тооллого → Барааны хүсэлт** or use the missing product action after a search. Attach one to four photos of a single product and variant, up to 20 MB each. Include the front and a clear label. LOT is optional.
-2. To send just the pictures, use the share menu or download the combined JPG and send it to the person registering the product. The **Хүсэлт** tab holds requests for the current session. There is no automatic delivery to an admin inbox.
-3. Either person can choose **AI-аар бөглөх** with a Kimi API key. This sends the selected pictures to Kimi for recognition. The web app keeps the key only in the open form. Review the extracted fields and possible matches against the loaded catalogue. Manual entry works without a key. Use **Хүсэлтийн текст хуулах** to send corrected details if the messaging app drops the caption.
-4. The receiver opens **Бараа → Бараа нэмэх → Хүсэлтээс бөглөх**. Paste the request text and choose **Текстээс бөглөх** to reuse the corrections locally, or select the received pictures and run recognition. Check the draft and select **Бүртгэлийн маягтад оруулах**. Only unique exact reference-list matches are preselected. Confirm any unmatched options manually. LOT and expiry remain in the request for receiving stock. Only **Бараа хадгалах** saves the product.
+2. Tap **Админд илгээх**. The server verifies your account and branch, saves the pictures and returns a request number. A failed send keeps the form available for retry. The app tries to read barcodes locally. When Kimi is enabled, the worker sends the pictures to Kimi and fills the draft in the background. Values entered by the counter take priority.
+3. Signed-in admins receive a badge and in-app alert. The bell checks every 15 seconds across authorized branches. Tap **Маягт бэлэн** to open the photos and prefilled registration form. When recognition is unavailable, the photos and entered details remain available for manual review or **AI-аар унших**.
+4. Check the product, barcode, category and manufacturer. Select **Бараа хадгалах** to register. LOT and expiry remain in the request for receiving. If registration is interrupted, verify the actual catalogue before closing or reopening a claimed request. Other authorized admins can resolve an abandoned claim after 30 minutes.
+
+### Shared inbox setup
+
+Run one instance of `tools/warehouse_server.py` with persistent storage. The counter and admin must use the same host. For multiple devices, put it behind an HTTPS reverse proxy, preserve the original Host and Origin, allow 28 MB request bodies and set `WAREHOUSE_ORIGIN` to the exact external HTTPS origin. The Python process listens on loopback. Protect and back up `.warehouse/counts.sqlite3` because it includes photos and staff details.
+
+Set `WAREHOUSE_ADMIN_IDS` to a comma-separated list of verified Oyudent account IDs to restrict reviewers. Otherwise the server recognizes the admin flags and admin, superadmin, super_admin or warehouse_admin roles reported by `/admin-user/info`. Each request also checks `/branch/ref`. The server needs access to the Oyudent API. The optional `MOONSHOT_API_KEY` server environment variable enables automatic label recognition. Alternatively, an admin can expand **AI танилтыг идэвхжүүлэх** in the bell and enter a shared Kimi key for the life of the server process. Do not put keys in the web build.
+
+For a static site, share photos or the JPG manually. The recipient can open **Бараа → Бараа нэмэх → Хүсэлтээс бөглөх** and paste the request text or select the received photos.
 
 
 ## Warehouse controls

@@ -47,6 +47,18 @@
     input.click();
   });
 
+  window.oyudentBoxBarcode = async photos => {
+    const codes = new Set();
+    for (const pic of photos) {
+      try {
+        const image = await load(file(pic,0));
+        const value = new ZXing.BrowserMultiFormatReader().decode(image).getText().trim();
+        if (/^[A-Za-z0-9._-]{4,80}$/.test(value)) codes.add(value);
+      } catch (_) { /* The original photos still reach the reviewer. */ }
+    }
+    return codes.size === 1 ? [...codes][0] : '';
+  };
+
   window.oyudentBoxSend = async (message, photos, share) => {
     const files = photos.map(file);
     if (share) {

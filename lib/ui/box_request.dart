@@ -56,6 +56,8 @@ class _BoxForm extends StatefulWidget {
   const _BoxForm({
     required this.products,
     this.registration = false,
+    this.api,
+    this.branchId,
     this.branch = '',
     this.worker = '',
     this.query = '',
@@ -64,6 +66,8 @@ class _BoxForm extends StatefulWidget {
   final String branch, worker, query, shelf;
   final Iterable<Product> products;
   final bool registration;
+  final OyudentApi? api;
+  final String? branchId;
   @override
   State<_BoxForm> createState() => _BoxFormState();
 }
@@ -248,6 +252,52 @@ class _BoxFormState extends State<_BoxForm> {
     }
   }
 
+  final nonce = List.generate(
+    16,
+    (_) => math.Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ).join();
+  Future<void> sendToAdmin() async {
+    if (busy || photos.isEmpty) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      final request = draft();
+      if (!request.fields.containsKey(BoxField.barcode)) {
+        final detected = await boxBarcode(request.photos);
+        if (detected != null) request.fields[BoxField.barcode] = detected;
+      }
+      if (!mounted) return;
+      final result = await widget.api!.boxRequests(
+        payload: {
+          'action': 'submit',
+          'branch': widget.branchId,
+          'nonce': nonce,
+          'code': request.code,
+          'shelf': request.shelf,
+          'fields': {
+            for (final entry in request.fields.entries)
+              entry.key.name: entry.value,
+          },
+          'photos': request.photos.map(base64Encode).toList(),
+        },
+      );
+      if (result['id'] is! int) throw const FormatException();
+      request.status = 'Админд илгээсэн · #${result["id"]}';
+      if (mounted) Navigator.pop(context, request);
+    } catch (_) {
+      if (mounted) {
+        setState(() => busy = false);
+        _notice(
+          context,
+          'Хүсэлт илгээж чадсангүй. Холболтоо шалгаад дахин оролдоно уу.',
+          failed: true,
+        );
+      }
+    }
+  }
+
   Future<void> submit(bool share) async {
     if (busy || (!widget.registration && photos.isEmpty)) return;
     final fields = values;
@@ -377,7 +427,9 @@ class _BoxFormState extends State<_BoxForm> {
                               label: const Text('Зураг сонгох'),
                             ),
                           ],
-                          if (photos.isNotEmpty) ...[
+                          if (photos.isNotEmpty &&
+                              (widget.registration ||
+                                  !OyudentApi.inboxEnabled)) ...[
                             const Divider(height: 24),
                             const Text(
                               'AI-аар бөглөхөд сонгосон зургууд Kimi рүү илгээгдэнэ. Түлхүүрийг хадгалахгүй.',
@@ -500,13 +552,27 @@ class _BoxFormState extends State<_BoxForm> {
                     ),
                   ] else ...[
                     const SizedBox(height: 18),
-                    Text(
-                      canShareBox
-                          ? 'Хуваалцах цэснээс хүлээн авагчаа сонгоно уу. Системд автоматаар илгээгдэхгүй.'
-                          : 'Хүсэлт болон зургаа нэг JPG файл болгож татаад хариуцсан ажилтанд илгээнэ үү.',
-                      style: const TextStyle(color: _subtle),
-                    ),
-                    const SizedBox(height: 12),
+                    if (OyudentApi.inboxEnabled) ...[
+                      const Text(
+                        'Зургийг агуулахын админ хүлээн авна. AI идэвхтэй үед шошгыг Kimi автоматаар уншина.',
+                        style: TextStyle(color: _subtle),
+                      ),
+                      const SizedBox(height: 10),
+                      FilledButton.icon(
+                        onPressed: disabled ? null : sendToAdmin,
+                        icon: const Icon(Icons.send_outlined),
+                        label: Text(busy ? 'Илгээж байна…' : 'Админд илгээх'),
+                      ),
+                      const SizedBox(height: 12),
+                    ] else ...[
+                      Text(
+                        canShareBox
+                            ? 'Хуваалцах цэснээс хүлээн авагчаа сонгоно уу. Системд автоматаар илгээгдэхгүй.'
+                            : 'Хүсэлт болон зургаа нэг JPG файл болгож татаад хариуцсан ажилтанд илгээнэ үү.',
+                        style: const TextStyle(color: _subtle),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     if (values.isNotEmpty)
                       TextButton.icon(
                         onPressed: disabled ? null : copyMessage,
@@ -517,7 +583,7 @@ class _BoxFormState extends State<_BoxForm> {
                       FilledButton.icon(
                         onPressed: disabled ? null : () => submit(true),
                         icon: const Icon(Icons.send_outlined),
-                        label: Text('Хүсэлт илгээх'),
+                        label: const Text('Бусад апп руу хуваалцах'),
                       ),
                     OutlinedButton.icon(
                       onPressed: disabled ? null : () => submit(false),

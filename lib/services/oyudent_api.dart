@@ -29,6 +29,30 @@ class OyudentApi {
     return _checked(await request.timeout(const Duration(seconds: 60)));
   }
 
+  static const inboxEnabled = bool.fromEnvironment(
+    'WAREHOUSE_INBOX',
+    defaultValue: warehouseServer,
+  );
+  Future<Map<String, dynamic>> boxRequests({
+    int? id,
+    Map<String, dynamic>? payload,
+  }) async {
+    if (!inboxEnabled) throw UnsupportedError('Warehouse inbox required');
+    final uri = Uri.base
+        .resolve('/warehouse-api/box-requests')
+        .replace(queryParameters: id == null ? null : {'id': id.toString()});
+    final response = await timedHttp(
+      'Барааны хүсэлт',
+      const Duration(seconds: 95),
+      (client) => payload == null
+          ? client.get(uri, headers: _headers)
+          : client.post(uri, headers: _headers, body: jsonEncode(payload)),
+    );
+    final data = _checked(response)['data'];
+    if (data is! Map<String, dynamic>) throw const FormatException();
+    return data;
+  }
+
   final String token;
 
   Map<String, String> get _headers => {

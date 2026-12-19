@@ -226,6 +226,8 @@ class _ProductCreateDialog extends StatefulWidget {
   final String? editId;
   final String? seedName, seedReference;
   final Iterable<Product>? boxProducts;
+  final _BoxRequest? inboxRequest;
+  final int? requestId;
   final ValueChanged<String>? onCreated;
   const _ProductCreateDialog({
     required this.apiToken,
@@ -233,6 +235,8 @@ class _ProductCreateDialog extends StatefulWidget {
     this.seedName,
     this.seedReference,
     this.boxProducts,
+    this.inboxRequest,
+    this.requestId,
     this.onCreated,
   });
   @override
@@ -341,6 +345,8 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
         units = _asMapList(values[2]['data']);
         colors = _asMapList(values[3]['data']);
         sizes = _asMapList(values[4]['data']);
+        if (widget.inboxRequest != null)
+          _applyFields(widget.inboxRequest!.fields);
         loading = false;
       });
     } catch (e) {
@@ -549,7 +555,10 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
       ),
     );
     if (!mounted || draft == null) return;
-    final fields = draft.fields;
+    setState(() => _applyFields(draft.fields));
+  }
+
+  void _applyFields(BoxValues fields) {
     void fill(TextEditingController c, BoxField f) {
       if (c.text.trim().isEmpty) c.text = fields[f] ?? '';
     }
@@ -578,20 +587,18 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
           .singleOrNull;
     }
 
-    setState(() {
-      requestFields = fields;
-      error = null;
-      fill(name, BoxField.name);
-      fill(code, BoxField.reference);
-      categoryCode ??= choice(categories, BoxField.category);
-      supplierCode ??= choice(suppliers, BoxField.manufacturer);
-      final v = variants.first;
-      fill(v.barcode, BoxField.barcode);
-      fill(v.weight, BoxField.weight);
-      v.sizeCode ??= choice(sizes, BoxField.size);
-      v.colorCode ??= choice(colors, BoxField.color);
-      v.unitCode ??= choice(units, BoxField.unit);
-    });
+    requestFields = fields;
+    error = null;
+    fill(name, BoxField.name);
+    fill(code, BoxField.reference);
+    categoryCode ??= choice(categories, BoxField.category);
+    supplierCode ??= choice(suppliers, BoxField.manufacturer);
+    final v = variants.first;
+    fill(v.barcode, BoxField.barcode);
+    fill(v.weight, BoxField.weight);
+    v.sizeCode ??= choice(sizes, BoxField.size);
+    v.colorCode ??= choice(colors, BoxField.color);
+    v.unitCode ??= choice(units, BoxField.unit);
   }
 
   Widget _picker(
@@ -718,7 +725,9 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
     }
   }
 
+  bool reviewLocked = false;
   Future<void> _save() async {
+    if (saving || reviewLocked) return;
     if ((!addVariantToExisting && name.text.trim().isEmpty) ||
         (addVariantToExisting && (selectedExistingProductId ?? '').isEmpty) ||
         (categoryCode ?? '').isEmpty ||
@@ -735,6 +744,14 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
       error = null;
     });
     try {
+      if (widget.requestId != null) {
+        await api.boxRequests(
+          id: widget.requestId,
+          payload: {'action': 'claim'},
+        );
+        reviewLocked = true;
+        if (!mounted) return;
+      }
       for (var i = 0; i < variants.length; i++) {
         if (variants[i].barcode.text.trim().isEmpty) await _generateBarcode(i);
         if (variants[i].barcode.text.trim().isEmpty)
@@ -802,6 +819,24 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
           );
         }
       }
+      if (widget.requestId != null) {
+        try {
+          await api.boxRequests(
+            id: widget.requestId,
+            payload: {'action': 'complete'},
+          );
+        } catch (_) {
+          if (mounted) {
+            _notice(
+              context,
+              'Бараа хадгалагдсан. Хүсэлтийг жагсаалтаас хаана уу.',
+              failed: true,
+            );
+            Navigator.pop(context, true);
+          }
+          return;
+        }
+      }
       widget.onCreated?.call(productId);
       if (mounted) {
         _notice(context, 'Бараа, хувилбарууд хадгалагдлаа.');
@@ -810,7 +845,13 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
     } catch (e) {
       if (mounted) {
         setState(() => error = e.toString());
-        _notice(context, 'Хадгалж чадсангүй: $e', failed: true);
+        _notice(
+          context,
+          reviewLocked
+              ? 'Бүртгэлийг шалгаад хүсэлтийн жагсаалтаас дахин нээнэ үү.'
+              : 'Хадгалж чадсангүй: $e',
+          failed: true,
+        );
       }
     } finally {
       if (mounted) setState(() => saving = false);
@@ -836,6 +877,34 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
                 spacing: 10,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (widget.inboxRequest case final request?) ...[
+                    Text(
+                      [
+                        request.branch,
+                        request.worker,
+                        request.shelf,
+                        request.code,
+                      ].where((s) => s.isNotEmpty).join(' · '),
+                    ),
+                    const SizedBox(height: 8),
+                    _PhotoGrid(photos: request.photos),
+                    if (widget.boxProducts!.any(
+                      (p) =>
+                          (p.barcode.isNotEmpty &&
+                              p.barcode == request.fields[BoxField.barcode]) ||
+                          (p.reference.isNotEmpty &&
+                              p.reference ==
+                                  request.fields[BoxField.reference]) ||
+                          (p.name.isNotEmpty &&
+                              p.name.toLowerCase() ==
+                                  request.fields[BoxField.name]?.toLowerCase()),
+                    ))
+                      const Text(
+                        'Бүртгэлтэй бараатай таарч байна. Давхардлыг шалгана уу.',
+                        style: TextStyle(color: warningInk),
+                      ),
+                    const SizedBox(height: 10),
+                  ],
                   if (widget.editId == null && widget.onCreated == null)
                     SegmentedButton<bool>(
                       segments: const [
@@ -864,11 +933,12 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
                     _existingProductPicker()
                   else ...[
                     if (widget.boxProducts != null && variants.length == 1) ...[
-                      OutlinedButton.icon(
-                        onPressed: saving ? null : _fillFromBox,
-                        icon: const Icon(Icons.document_scanner_outlined),
-                        label: const Text('Хүсэлтээс бөглөх'),
-                      ),
+                      if (widget.inboxRequest == null)
+                        OutlinedButton.icon(
+                          onPressed: saving ? null : _fillFromBox,
+                          icon: const Icon(Icons.document_scanner_outlined),
+                          label: const Text('Хүсэлтээс бөглөх'),
+                        ),
                       if (requestFields != null)
                         ExpansionTile(
                           title: const Text('Хүсэлтийн мэдээлэл'),
@@ -1101,7 +1171,10 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
       ),
       FilledButton(
         onPressed:
-            saving || loading || (widget.editId != null && original == null)
+            saving ||
+                reviewLocked ||
+                loading ||
+                (widget.editId != null && original == null)
             ? null
             : _save,
         child: saving

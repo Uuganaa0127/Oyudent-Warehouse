@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:oyudent_warehouse/main.dart';
+import 'package:oyudent_warehouse/services/oyudent_api.dart';
 import 'package:oyudent_warehouse/services/box_recognition.dart';
 
 class _Picker extends FilePicker {
@@ -231,7 +232,11 @@ void main() {
       );
     },
   );
-  for (final scenario in ['counter', 'photo', 'message']) {
+  for (final scenario in [
+    if (!OyudentApi.inboxEnabled) 'counter',
+    'photo',
+    'message',
+  ]) {
     testWidgets(
       'Box request $scenario fills a draft without warehouse writes',
       (t) async {
@@ -409,6 +414,152 @@ void main() {
                   ]
                 : [];
             return http.Response(jsonEncode({'data': rows}), 200);
+          }),
+        );
+      },
+    );
+  }
+  if (OyudentApi.inboxEnabled) {
+    testWidgets(
+      'Counter sends the box once, admin receives a prefilled registration and confirms it',
+      (t) async {
+        t.view.devicePixelRatio = 1;
+        t.view.physicalSize = const Size(360, 800);
+        addTearDown(t.view.resetPhysicalSize);
+        addTearDown(t.view.resetDevicePixelRatio);
+        FilePicker.platform = _Picker();
+        Future<void> tap(String label) async {
+          final target = find.text(label).last;
+          await t.ensureVisible(target);
+          await t.pumpAndSettle();
+          await t.tap(target);
+          await t.pumpAndSettle();
+        }
+
+        Future<void> signIn(String name) async {
+          await t.pumpWidget(
+            MaterialApp(
+              key: ValueKey(name),
+              home: WarehouseHome(token: name, userName: name),
+            ),
+          );
+          await t.pumpAndSettle();
+        }
+
+        Map<String, dynamic>? submitted;
+        var available = false;
+        final writes = <String>[];
+        await http.runWithClient(
+          () async {
+            await signIn('counter');
+            expect(find.byTooltip('Барааны хүсэлтүүд'), findsNothing);
+            await t.enterText(find.byType(TextField), 'New-box');
+            await t.pumpAndSettle();
+            await tap('Барааны хүсэлт');
+            await tap('Зураг сонгох');
+            expect(find.text('Kimi API түлхүүр'), findsNothing);
+            await t.enterText(
+              find.widgetWithText(TextField, 'Лотын дугаар (заавал биш)'),
+              'L-002',
+            );
+            await t.pumpAndSettle();
+            await tap('Админд илгээх');
+            expect(find.text('Админд илгээсэн · #13'), findsOneWidget);
+            expect(submitted!['branch'], '1');
+            expect(submitted!['photos'], hasLength(2));
+            expect(submitted!['fields'], {'lot': 'L-002'});
+            expect(submitted!['nonce'], hasLength(32));
+            await signIn('admin');
+            expect(find.byTooltip('Барааны хүсэлтүүд'), findsOneWidget);
+            available = true;
+            await t.pump(const Duration(seconds: 16));
+            await t.pumpAndSettle();
+            expect(find.textContaining('шинэ хүсэлт ирлээ'), findsOneWidget);
+            await tap('Нээх');
+            expect(find.textContaining('Маягт бэлэн'), findsOneWidget);
+            await tap('Dental Flow');
+            expect(
+              find.widgetWithText(TextField, 'Dental Flow'),
+              findsOneWidget,
+            );
+            expect(find.widgetWithText(TextField, '001200'), findsOneWidget);
+            expect(find.widgetWithText(TextField, 'Dental Co'), findsOneWidget);
+            expect(find.widgetWithText(TextField, 'Composite'), findsOneWidget);
+            expect(find.byType(Image), findsAtLeastNWidgets(2));
+            expect(writes, ['submit']);
+            await tap('Бараа хадгалах');
+            expect(writes, [
+              'submit',
+              'claim',
+              'product',
+              'variant',
+              'complete',
+            ]);
+            expect(t.takeException(), isNull);
+          },
+          () => MockClient((req) async {
+            http.Response reply(Object data) => http.Response.bytes(
+              utf8.encode(jsonEncode({'data': data})),
+              200,
+            );
+            final path = req.url.path;
+            if (path.endsWith('/warehouse-api/box-requests')) {
+              if (req.method == 'POST') {
+                final payload = jsonDecode(utf8.decode(req.bodyBytes));
+                final action = payload['action'];
+                writes.add(action);
+                if (action == 'submit') submitted = payload;
+                if (action == 'complete') available = false;
+                return reply({'id': 13});
+              }
+              if (req.headers['Authorization'] == 'Bearer counter')
+                return reply({'admin': false});
+              final row = {
+                'id': 13,
+                'state': 'ready',
+                'worker': 'counter',
+                'branch': '1',
+                'code': 'New-box',
+                'shelf': 'A1',
+                'fields': {
+                  'name': 'Dental Flow',
+                  'manufacturer': 'Dental Co',
+                  'category': 'Composite',
+                  'barcode': '001200',
+                  'lot': 'L-002',
+                },
+              };
+              if (req.url.queryParameters['id'] == '13')
+                return reply({...row, 'photos': submitted!['photos']});
+              return reply({
+                'admin': true,
+                'configured': true,
+                'requests': [if (available) row],
+              });
+            }
+            if (req.method == 'POST') {
+              writes.add(
+                path.endsWith('/product/')
+                    ? 'product'
+                    : path.endsWith('/product/variant/')
+                    ? 'variant'
+                    : path,
+              );
+              return reply({'id': '99'});
+            }
+            if (path.endsWith('/branch/ref'))
+              return reply([
+                {'name': 'Oyudent', 'id': 1},
+              ]);
+            if (path.endsWith('/partner/list'))
+              return reply([
+                {'code': 'd', 'name': 'Dental Co'},
+              ]);
+            if (path.endsWith('PRODUCT_CATEGORY'))
+              return reply([
+                {'code': 'c', 'name': 'Composite'},
+              ]);
+            return reply([]);
           }),
         );
       },

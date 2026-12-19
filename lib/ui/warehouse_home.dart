@@ -266,9 +266,16 @@ class _WarehouseHomeState extends State<WarehouseHome> {
             )
           : null,
       actions: [
+        if (OyudentApi.inboxEnabled)
+          _InboxBell(
+            api: api,
+            branches: branches,
+            products: groups.expand((g) => g.lines),
+            reload: load,
+          ),
         if (branches.isNotEmpty)
           SizedBox(
-            width: wide ? 210 : 130,
+            width: wide ? 210 : (OyudentApi.inboxEnabled ? 106 : 130),
             child: DropdownButtonHideUnderline(
               child: DropdownButton<String>(
                 isExpanded: true,

@@ -33,3 +33,12 @@ Future<String> deliverBox(
   photos.map((p) => p.toJS).toList().toJS,
   share.toJS,
 ).toDart).toDart;
+
+@JS('oyudentBoxBarcode')
+external JSPromise<JSString> _boxBarcode(JSArray<JSUint8Array> photos);
+Future<String?> boxBarcode(List<Uint8List> photos) async {
+  final code = (await _boxBarcode(
+    photos.map((p) => p.toJS).toList().toJS,
+  ).toDart).toDart;
+  return code.isEmpty ? null : code;
+}

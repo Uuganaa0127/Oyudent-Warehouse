@@ -9,9 +9,10 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
-import 'dart:async' show TimeoutException;
+import 'dart:async' show TimeoutException, Timer;
 
-import 'package:flutter/services.dart' show rootBundle, Clipboard, ClipboardData;
+import 'package:flutter/services.dart'
+    show rootBundle, Clipboard, ClipboardData;
 import 'package:flutter/foundation.dart' show compute, kIsWeb;
 
 import 'services/invoice_excel.dart';
@@ -50,6 +51,7 @@ part 'ui/warehouse_dashboard.dart';
 part 'ui/branch_overview.dart';
 part 'ui/warehouse_count.dart';
 part 'ui/box_request.dart';
+part 'ui/box_inbox.dart';
 part 'ui/live_invoices.dart';
 part 'ui/warehouse_home.dart';
 part 'ui/warehouse_lots.dart';

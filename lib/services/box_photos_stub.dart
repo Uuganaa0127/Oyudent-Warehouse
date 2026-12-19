@@ -18,3 +18,5 @@ Future<List<Uint8List>> pickBoxPhotos(bool camera, int limit) async {
 
 Future<String> deliverBox(String message, List<Uint8List> photos, bool share) =>
     throw UnsupportedError('Web only');
+
+Future<String?> boxBarcode(List<Uint8List> photos) async => null;
