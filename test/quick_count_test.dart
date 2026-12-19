@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:oyudent_warehouse/main.dart';
+import 'package:oyudent_warehouse/services/box_recognition.dart';
 
 class _Picker extends FilePicker {
   String? csv;
@@ -230,4 +231,187 @@ void main() {
       );
     },
   );
+  for (final scenario in ['counter', 'photo', 'message']) {
+    testWidgets(
+      'Box request $scenario fills a draft without warehouse writes',
+      (t) async {
+        t.view.devicePixelRatio = 1;
+        t.view.physicalSize = Size(scenario == 'photo' ? 1280 : 360, 800);
+        addTearDown(t.view.resetPhysicalSize);
+        addTearDown(t.view.resetDevicePixelRatio);
+        FilePicker.platform = _Picker();
+        Future<void> tap(String label) async {
+          final target = find.text(label).last;
+          await t.ensureVisible(target);
+          await t.pumpAndSettle();
+          await t.tap(target);
+          await t.pumpAndSettle();
+        }
+
+        final requests = <http.Request>[];
+        final writes = <String>[];
+        const fields = {
+          BoxField.name: 'Dental Flow',
+          BoxField.reference: 'REF-022',
+          BoxField.manufacturer: 'DENTAL CO',
+          BoxField.barcode: '001200',
+          BoxField.color: 'A2',
+          BoxField.weight: '2 g',
+          BoxField.category: 'Composite',
+          BoxField.lot: '0003',
+          BoxField.expiry: '2028-09',
+        };
+        await http.runWithClient(
+          () async {
+            await t.pumpWidget(
+              const MaterialApp(
+                home: WarehouseHome(
+                  token: 'warehouse-token',
+                  userName: 'StaffName',
+                ),
+              ),
+            );
+            await t.pumpAndSettle();
+            if (scenario == 'counter') {
+              await t.enterText(find.byType(TextField), 'Not-Found-Ref');
+              await t.pumpAndSettle();
+              await tap('Барааны хүсэлт');
+              await t.enterText(
+                find.widgetWithText(TextField, 'Лотын дугаар (заавал биш)'),
+                'LOT-MANUAL',
+              );
+              await t.pumpAndSettle();
+            } else {
+              await tap('Бараа');
+              await tap('Бараа нэмэх');
+              await tap('Хүсэлтээс бөглөх');
+            }
+            if (scenario == 'message') {
+              await t.enterText(
+                find.widgetWithText(
+                  TextField,
+                  'Хүсэлтийн текстийг энд хуулна уу',
+                ),
+                'Бараа бүртгүүлэх хүсэлт\n${boxSummary(fields)}',
+              );
+              await t.pumpAndSettle();
+              await tap('Текстээс бөглөх');
+              expect(requests, isEmpty);
+            } else {
+              await tap('Зураг сонгох');
+              expect(requests, isEmpty);
+              await t.enterText(
+                find.widgetWithText(TextField, 'Kimi API түлхүүр'),
+                'box-key',
+              );
+              await tap('AI-аар бөглөх');
+              final req = requests.single;
+              expect(req.headers['Authorization'], 'Bearer box-key');
+              expect(req.body, isNot(contains('warehouse-token')));
+              expect(req.body, isNot(contains('StaffName')));
+              expect(req.body, isNot(contains('LOT-MANUAL')));
+              final photos = jsonDecode(req.body)['messages'].last['content'];
+              expect(photos, hasLength(2));
+              expect(
+                photos.first['image_url']['url'],
+                startsWith('data:image/png;base64,'),
+              );
+            }
+            expect(find.text('Dental Flow'), findsOneWidget);
+            expect(find.text('001200'), findsOneWidget);
+            expect(find.textContaining('Давхардлыг шалгана'), findsOneWidget);
+            expect(find.text('2028-09'), findsOneWidget);
+            if (scenario == 'counter') {
+              expect(find.text('LOT-MANUAL'), findsOneWidget);
+              await t.enterText(
+                find.widgetWithText(TextField, 'Барааны нэр'),
+                'Corrected',
+              );
+              await tap('AI-аар бөглөх');
+              expect(find.text('Corrected'), findsOneWidget);
+              final remove = find.byTooltip('Зураг хасах').first;
+              await t.ensureVisible(remove);
+              await t.tap(remove);
+              await t.pumpAndSettle();
+              expect(find.text('001200'), findsNothing);
+              expect(find.text('Corrected'), findsOneWidget);
+              expect(find.text('LOT-MANUAL'), findsOneWidget);
+            } else {
+              await tap('Бүртгэлийн маягтад оруулах');
+              expect(
+                find.widgetWithText(TextField, 'Dental Flow'),
+                findsOneWidget,
+              );
+              expect(find.widgetWithText(TextField, 'REF-022'), findsOneWidget);
+              expect(find.widgetWithText(TextField, '001200'), findsOneWidget);
+              expect(
+                find.widgetWithText(TextField, 'Dental Co'),
+                findsOneWidget,
+              );
+              expect(find.widgetWithText(TextField, '2 g'), findsOneWidget);
+              expect(
+                find.widgetWithText(TextField, 'Composite'),
+                findsOneWidget,
+              );
+              expect(find.widgetWithText(TextField, 'A2'), findsOneWidget);
+              expect(find.widgetWithText(TextField, '0003'), findsNothing);
+              expect(find.text('Хүсэлтийн мэдээлэл'), findsOneWidget);
+            }
+            expect(writes, isEmpty);
+            expect(t.takeException(), isNull);
+          },
+          () => MockClient((req) async {
+            if (req.url.host == 'api.moonshot.ai') {
+              requests.add(req);
+              return http.Response(
+                jsonEncode({
+                  'choices': [
+                    {
+                      'message': {
+                        'content': jsonEncode({
+                          for (final f in fields.entries) f.key.name: f.value,
+                          'quantity': 200,
+                          'price': 20000,
+                        }),
+                      },
+                    },
+                  ],
+                }),
+                200,
+              );
+            }
+            if (req.method != 'GET') writes.add(req.url.path);
+            final path = req.url.path;
+            final rows = path.endsWith('/branch/ref')
+                ? [
+                    {'id': 1, 'name': 'Oyudent'},
+                  ]
+                : path.endsWith('/get-available-stocks')
+                ? [
+                    {
+                      'product_id': 9,
+                      'product_name': 'Existing',
+                      'barcode': '001200',
+                      'quantity': 1,
+                    },
+                  ]
+                : path.endsWith('/partner/list')
+                ? [
+                    {'code': 'd', 'name': 'Dental Co'},
+                  ]
+                : path.endsWith('PRODUCT_CATEGORY')
+                ? [
+                    {'code': 'c', 'name': 'Composite'},
+                  ]
+                : path.endsWith('PRODUCT_COLOR')
+                ? [
+                    {'code': 'a', 'name': 'A2'},
+                  ]
+                : [];
+            return http.Response(jsonEncode({'data': rows}), 200);
+          }),
+        );
+      },
+    );
+  }
 }

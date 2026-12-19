@@ -11,7 +11,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'dart:async' show TimeoutException;
 
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/services.dart' show rootBundle, Clipboard, ClipboardData;
 import 'package:flutter/foundation.dart' show compute, kIsWeb;
 
 import 'services/invoice_excel.dart';
@@ -27,6 +27,7 @@ import 'services/oyudent_api.dart';
 import 'services/receipt_contract.dart';
 import 'services/receiving_variants.dart';
 import 'services/kimi_pi.dart';
+import 'services/box_recognition.dart';
 import 'services/timed_http.dart';
 part 'models/product.dart';
 part 'ui/shelf_page.dart';

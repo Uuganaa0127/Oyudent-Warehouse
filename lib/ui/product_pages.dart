@@ -48,8 +48,10 @@ class _ProductsPageState extends State<ProductsPage> {
                     : () async {
                         final created = await showDialog<bool>(
                           context: context,
-                          builder: (_) =>
-                              _ProductCreateDialog(apiToken: widget.apiToken),
+                          builder: (_) => _ProductCreateDialog(
+                            apiToken: widget.apiToken,
+                            boxProducts: widget.groups.expand((g) => g.lines),
+                          ),
                         );
                         if (created == true) await widget.onReload();
                       },
@@ -223,12 +225,14 @@ class _ProductCreateDialog extends StatefulWidget {
   final String apiToken;
   final String? editId;
   final String? seedName, seedReference;
+  final Iterable<Product>? boxProducts;
   final ValueChanged<String>? onCreated;
   const _ProductCreateDialog({
     required this.apiToken,
     this.editId,
     this.seedName,
     this.seedReference,
+    this.boxProducts,
     this.onCreated,
   });
   @override
@@ -534,6 +538,62 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
     );
   }
 
+  BoxValues? requestFields;
+
+  Future<void> _fillFromBox() async {
+    final draft = await Navigator.push<_BoxRequest>(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            _BoxForm(registration: true, products: widget.boxProducts!),
+      ),
+    );
+    if (!mounted || draft == null) return;
+    final fields = draft.fields;
+    void fill(TextEditingController c, BoxField f) {
+      if (c.text.trim().isEmpty) c.text = fields[f] ?? '';
+    }
+
+    // Apply only unambiguous catalogue choices. AI never supplies database IDs.
+    String? choice(List<Map<String, dynamic>> options, BoxField f) {
+      final wanted = fields[f]?.trim().toLowerCase();
+      if (wanted == null) return null;
+      return options
+          .where(
+            (item) =>
+                [
+                  'name',
+                  'mn_name',
+                  'mnName',
+                  'english_name',
+                  'en_name',
+                  'title',
+                ].any(
+                  (key) => item[key]?.toString().trim().toLowerCase() == wanted,
+                ),
+          )
+          .map(_codeOf)
+          .where((code) => code.isNotEmpty)
+          .toSet()
+          .singleOrNull;
+    }
+
+    setState(() {
+      requestFields = fields;
+      error = null;
+      fill(name, BoxField.name);
+      fill(code, BoxField.reference);
+      categoryCode ??= choice(categories, BoxField.category);
+      supplierCode ??= choice(suppliers, BoxField.manufacturer);
+      final v = variants.first;
+      fill(v.barcode, BoxField.barcode);
+      fill(v.weight, BoxField.weight);
+      v.sizeCode ??= choice(sizes, BoxField.size);
+      v.colorCode ??= choice(colors, BoxField.color);
+      v.unitCode ??= choice(units, BoxField.unit);
+    });
+  }
+
   Widget _picker(
     String label,
     List<Map<String, dynamic>> options,
@@ -556,6 +616,7 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
             .firstOrNull ??
         '';
     return Autocomplete<Map<String, dynamic>>(
+      key: ValueKey((label, requestFields)),
       initialValue: TextEditingValue(
         text: current == null ? '' : nameOf(current),
       ),
@@ -802,6 +863,24 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
                   if (addVariantToExisting)
                     _existingProductPicker()
                   else ...[
+                    if (widget.boxProducts != null && variants.length == 1) ...[
+                      OutlinedButton.icon(
+                        onPressed: saving ? null : _fillFromBox,
+                        icon: const Icon(Icons.document_scanner_outlined),
+                        label: const Text('Хүсэлтээс бөглөх'),
+                      ),
+                      if (requestFields != null)
+                        ExpansionTile(
+                          title: const Text('Хүсэлтийн мэдээлэл'),
+                          subtitle: const Text(
+                            'Хоосон талбаруудыг бөглөлөө. Сонголтуудыг шалгана уу. Лот, хугацааг орлого авахдаа оруулна.',
+                          ),
+                          children: [
+                            SelectableText(boxSummary(requestFields!)),
+                          ],
+                        ),
+                      const SizedBox(height: 10),
+                    ],
                     TextField(
                       controller: name,
                       decoration: const InputDecoration(

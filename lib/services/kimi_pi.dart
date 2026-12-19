@@ -8,6 +8,7 @@ import 'package:file_picker/file_picker.dart';
 
 class KimiPi {
   static const base = 'https://api.moonshot.ai/v1';
+  static const model = 'kimi-k3.1-pro';
   static Future<Map<String, dynamic>> read(
     String key,
     PlatformFile? file,
@@ -143,7 +144,7 @@ class KimiPi {
                   'Content-Type': 'application/json',
                 })
                 ..body = jsonEncode({
-                  'model': 'kimi-k3.1-pro',
+                  'model': model,
                   'stream': true,
                   'thinking': {'type': 'disabled'},
                   'messages': [

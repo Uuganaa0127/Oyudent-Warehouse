@@ -56,7 +56,13 @@ Choose **Тооллого** in navigation or **Тоолох** on the dashboard a
 
 Browser drafts are separate for each user and branch. Reopening a count after refreshing live stock discards changed rows for recounting. **Тооллого CSV татах** exports the current draft. **Тайлан хадгалах** saves the report to this warehouse server and clears the submitted entries from the draft. Use the history icon **Миний тооллогууд** to review saved counts. Reports are snapshots and do not post inventory adjustments to Oyudent.
 
-If the product is missing, select **Барааны хүсэлт** from count or an empty dashboard search. Attach 1–4 box photos, up to 20 MB each. The product code and lot are optional. The photos are resized on the device. On browsers supporting file sharing, pick a recipient in the share menu. Otherwise download a single JPG with the request and photos and send it manually. Check that the receiving app included the text with the attachments. The **Хүсэлт** tab shows this session’s requests. There is no automatic server submission or delivery confirmation.
+### Registering an unfamiliar product from a box
+
+1. Open **Тооллого → Барааны хүсэлт** or use the missing product action after a search. Attach one to four photos of a single product and variant, up to 20 MB each. Include the front and a clear label. LOT is optional.
+2. To send just the pictures, use the share menu or download the combined JPG and send it to the person registering the product. The **Хүсэлт** tab holds requests for the current session. There is no automatic delivery to an admin inbox.
+3. Either person can choose **AI-аар бөглөх** with a Kimi API key. This sends the selected pictures to Kimi for recognition. The web app keeps the key only in the open form. Review the extracted fields and possible matches against the loaded catalogue. Manual entry works without a key. Use **Хүсэлтийн текст хуулах** to send corrected details if the messaging app drops the caption.
+4. The receiver opens **Бараа → Бараа нэмэх → Хүсэлтээс бөглөх**. Paste the request text and choose **Текстээс бөглөх** to reuse the corrections locally, or select the received pictures and run recognition. Check the draft and select **Бүртгэлийн маягтад оруулах**. Only unique exact reference-list matches are preselected. Confirm any unmatched options manually. LOT and expiry remain in the request for receiving stock. Only **Бараа хадгалах** saves the product.
+
 
 ## Warehouse controls
 
