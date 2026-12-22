@@ -86,6 +86,7 @@ async function research(url,title,page,back){
 
 async function run(tool,input){
   const result={};
+  document.body.dataset.tool=tool;
   if(tool!=='brand')modal.addEventListener('close',()=>{if(!modal.open)finish(result)});
   await refresh();
   document.body.dataset.internet=pc().internet?'on':'off';

@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const {stockHeader, importFile, readCSV, exportCSV, dateInfo, countValue, difference, changed, filter} =
+const {stockHeader, importFile, readCSV, exportCSV, dateInfo, countValue, difference, changed, filter, groupProducts} =
   require('../web/pc_count.js');
 
 // Use the real warehouse header and its quoting rules so export changes fail here.
@@ -14,7 +14,7 @@ function csv(rows) {
   return '\ufeff' + rows.map(row => row.map(cell).join(',')).join('\r\n') + '\r\n';
 }
 const line = (patch = {}) => Object.assign(['API', 'Centech', 'Толь, "шүдний"\nШинэ', 'A2', '0001',
-  '00901', 'Агуулах', 'B2', '000012', 'INV-57', '2028-02', '5'], patch);
+  '00901', 'Агуулах', 'B2', '000012', 'INV-57', '2028-02', '5', 'pid1', 'X-972'], patch);
 const stock = (...lines) => importFile(csv([header, ...lines]));
 const stamp = '2027-12-21T07:30:00.000Z';
 
@@ -35,6 +35,51 @@ test('Reject mixed or blank branches before exposing any rows, including in draf
   const draft = exportCSV(stock(line(), line()).rows, true);
   assert.throws(() => importFile(draft.replace('Centech', 'Oyudent')), /салбар/);
   assert.equal(stock(line({1: 'Oyudent'})).branch, 'Oyudent');
+});
+
+test('Group by product ID before expanding variants, shelves, and duplicate lots', () => {
+  const {rows} = stock(line(), line({3: 'B-09', 4: '0002', 7: 'B3', 13: 'X-973'}),
+    line({7: 'B4'}), line({12: 'pid2'}), line({2: 'Updated name'}));
+  const groups = groupProducts(rows);
+  assert.deepEqual(groups.map(g => g.rows.map(row => row.index)), [[0, 1, 2, 4], [3]]);
+  groups[0].rows[2].count = countValue('2', '2028-03', stamp);
+  assert.equal(rows[0].count, null);
+  assert.deepEqual(filter(rows, '', 'counted'), [rows[2]]);
+  const [columns, record] = readCSV(exportCSV(rows, false));
+  assert.deepEqual(columns.slice(-2), ['Барааны ID', 'REF']);
+  assert.deepEqual(record.slice(-2), ['pid1', 'X-972']);
+  assert.equal(record[columns.indexOf('Тавиур')], 'B4');
+  assert.deepEqual(importFile(exportCSV(rows, true)).rows, rows);
+});
+
+test('Search by exact variant and REF independently of SKU, keeping the selected shelf', () => {
+  const {rows} = stock(line(), line({3: 'B-09', 4:'008', 7:'A7', 13:'REF-042.7'}),
+    line({3: 'B-09', 4:'009', 7:'A8', 13:'REF-042.7'}), line({3:'B-10', 4:'003', 13:'M.0091'}));
+  for (const query of ['b09', 'B-09', 'REF-042.7', 'ref: 0427', 'REF0427']) {
+    assert.deepEqual(filter(rows, query, 'all'), [rows[1], rows[2]], query);
+  }
+  assert.deepEqual(filter(rows, 'ref #M0091', 'all'), [rows[3]]);
+  assert.deepEqual(filter(rows, 'ref 0427 a7 b-09', 'all'), [rows[1]]);
+  assert.deepEqual(filter(rows, 'sku:008', 'all'), [rows[1]]);
+  assert.deepEqual(filter(rows, 'REF:008', 'all'), []);
+  assert.deepEqual(filter(rows, 'SKU:0427', 'all'), []);
+  assert.deepEqual(filter(rows, 'REF:00901', 'all'), []);
+  assert.deepEqual(filter(rows, 'ref: 00000', 'all'), []);
+});
+
+test('Read previous dashboard CSV and drafts, group by name and search legacy references', () => {
+  const legacy = header.slice(0, 12);
+  const first = line({4:'X-009'}).slice(0, 12);
+  const second = line({3:'XL', 4:'X-010', 7:'A1'}).slice(0, 12);
+  const {rows} = importFile(csv([legacy, first, second]));
+  assert.equal(groupProducts(rows).length, 1);
+  assert.deepEqual(filter(rows, 'REF X009', 'all'), [rows[0]]);
+  assert.deepEqual(filter(rows, 'xl a1', 'all'), [rows[1]]);
+  rows[1].count = countValue('1', '2028-04', stamp);
+  const draft = exportCSV(rows, true);
+  assert.equal(readCSV(draft)[0].length, 15);
+  assert.deepEqual(importFile(draft).rows, rows);
+  assert.equal(groupProducts(stock(line({12:''}), line({12:'', 3:'XL'})).rows).length, 1);
 });
 
 test('Reject malformed and incomplete files, unexpected headers, source and invalid quantities', () => {
@@ -107,7 +152,7 @@ test('Report only includes counted rows and preserves lot, shelf, invoice, dates
   rows[1].count = countValue('3', '2029-05', stamp);
   const report = exportCSV(rows, false);
   assert.equal(Buffer.from(report).subarray(0, 3).toString('hex'), 'efbbbf');
-  assert.match(report, /"'-2"\r\n$/);
+  assert.match(report, /"'-2","pid1","X-972"\r\n$/);
   const [head, values, other] = readCSV(report);
   assert.equal(other, undefined);
   assert.equal(head.length, values.length);

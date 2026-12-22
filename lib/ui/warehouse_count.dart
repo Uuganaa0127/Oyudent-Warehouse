@@ -142,7 +142,87 @@ enum _CountFilter {
   final String title;
 }
 
+// Products control presentation only. Each shelf and lot keeps its own
+// _StockLine, draft key and submission eligibility.
+class _CountCodes {
+  _CountCodes(_Row row)
+    : sku = _linkedId([row['variant_sku'], row['sku']]) ?? '',
+      ref =
+          _linkedId([
+            row['variant_ref'],
+            row['ref_number'],
+            row['refNumber'],
+            row['reference'],
+            row['ref'],
+          ]) ??
+          '',
+      code =
+          _linkedId([
+            row['variant_code'],
+            row['variantCode'],
+            row['product_code'],
+            row['productCode'],
+            row['code'],
+          ]) ??
+          '';
+  final String sku, ref, code;
+
+  String label([_CountCodes? parent]) => _joinFields([
+    if (code.isNotEmpty && code != parent?.code) 'Код $code',
+    if (ref.isNotEmpty && ref != parent?.ref) 'REF $ref',
+    if (sku.isNotEmpty && sku != parent?.sku) 'SKU $sku',
+  ]);
+}
+
+class _CountProduct {
+  _CountProduct(this.name, this.codes);
+  final String name;
+  final _CountCodes codes;
+  final variants = <String, List<_StockLine>>{};
+
+  // One plain lot goes straight to quantity entry without an empty submenu.
+  bool get direct => variants.length == 1 && variants['']?.length == 1;
+}
+
+// A printed REF may appear as AB-104 on the box and AB104 in a scan.
+final _countSeparators = RegExp(r'[-_./]');
+String _countCompact(String s) => s.replaceAll(_countSeparators, '');
+
+class _CountMatch {
+  _CountMatch(
+    this.product,
+    this.codes,
+    this.variant,
+    _StockLine line,
+    _Row? details,
+  ) {
+    final fields = [
+      product.name,
+      product.codes.label(),
+      codes.label(),
+      line.search,
+      _countVariant(line),
+      _countAddress(line),
+      line.invoice,
+      // Keep alternate attributes of this variant. Internal IDs and sibling
+      // barcodes would create false hits, especially for short numeric codes.
+      if (details != null)
+        for (final field in const ['color', 'size', 'unit']) ...[
+          details[field],
+          details['${field}Code'],
+          details['${field}_code'],
+        ],
+    ].whereType<Object>().join(' ').toLowerCase();
+    search = _countCompact(fields);
+  }
+  final _CountProduct product;
+  final _CountCodes codes;
+  final String variant;
+  late final String search;
+}
+
 class _CountInventory {
+  final index = <_StockLine, _CountMatch>{};
   final lines = <_StockLine>[];
   final lots = <_StockLine, _CountLot>{};
   final issues = <_StockLine, String>{};
@@ -191,6 +271,18 @@ class _CountInventory {
         'barcode': v['barcode'] ?? v['barCode'] ?? '',
         if (v['sku'] != null) 'sku': v['sku'],
         'weight': v['weight'],
+        'variant_code': _linkedId([
+          v['variant_code'],
+          v['variantCode'],
+          v['code'],
+        ]),
+        'variant_ref': _linkedId([
+          v['ref_number'],
+          v['refNumber'],
+          v['reference'],
+          v['ref'],
+        ]),
+        'variant_sku': v['sku'],
       };
       if (details.values.every((value) => value == null || value == '')) {
         details['variant_name'] = 'Хувилбар $variant';
@@ -225,14 +317,18 @@ class _CountInventory {
           if (match != null) variant = match;
         }
         final fields = metadata(key, variant);
+        final barcode = _linkedId([row['barcode'], row['barCode']]);
         final line = _StockLine(
-          Product.fromApi({
-            ...fields,
-            ...row,
-            if (variant.isNotEmpty) 'variant_id': variant,
-            for (final e in fields.entries)
-              if (row[e.key] == null || row[e.key] == '') e.key: e.value,
-          }),
+          Product.fromApi(
+            {
+              ...fields,
+              ...row,
+              if (variant.isNotEmpty) 'variant_id': variant,
+              for (final e in fields.entries)
+                if (row[e.key] == null || row[e.key] == '') e.key: e.value,
+              if (barcode != null) 'barcode': barcode,
+            }..remove('variants'),
+          ),
         );
         lines.add(line);
         (stocked[key] ??= {}).add(variant);
@@ -258,6 +354,33 @@ class _CountInventory {
         lines.add(line);
       }
     }
+    final groups = <Object, _CountProduct>{};
+    for (final line in lines) {
+      final row = line.product.apiStock!;
+      final key = _countId(row['product_id'] ?? row['productId']);
+      final parent = products[key];
+      final id = _countVariantId(row);
+      final variant = id.isEmpty ? _countVariant(line) : id;
+      _CountProduct group() => _CountProduct(
+        _linkedId([parent?['name'], parent?['mnName']]) ?? line.product.name,
+        _CountCodes(
+          parent ?? {'product_code': row['product_code'] ?? row['productCode']},
+        ),
+      );
+      // Missing IDs and duplicate names are never evidence of common stock.
+      final product = groups.putIfAbsent(key.isEmpty ? line : key, group);
+      (product.variants[variant] ??= []).add(line);
+      index[line] = _CountMatch(
+        product,
+        _CountCodes(row),
+        variant,
+        line,
+        variants[key]?[id],
+      );
+    }
+    lines
+      ..clear()
+      ..addAll(groups.values.expand((p) => p.variants.values.expand((v) => v)));
   }
 }
 
@@ -279,6 +402,15 @@ class _QuickCountState extends State<_QuickCount>
   late final tabs = TabController(length: 3, vsync: this);
   late final search = TextEditingController(text: widget.initial);
   final focus = FocusNode();
+  final expansion = <_CountProduct, bool>{};
+  bool isOpen(_CountProduct product) =>
+      expansion[product] ?? search.text.trim().isNotEmpty;
+
+  void resetSearch([String text = '']) {
+    expansion.clear();
+    search.text = text;
+  }
+
   _OperationsHub get hub => widget.hub;
   _CountBook get book => hub.book;
   final keys = <_StockLine, String>{};
@@ -401,7 +533,7 @@ class _QuickCountState extends State<_QuickCount>
     if (!mounted || result == null) return;
     setState(() {
       book.requests.insert(0, result);
-      search.clear();
+      resetSearch();
     });
     tabs.animateTo(2);
   }
@@ -424,7 +556,8 @@ class _QuickCountState extends State<_QuickCount>
         at: DateTime.now(),
       );
       book.save();
-      search.clear();
+      if (search.text.isNotEmpty) resetSearch();
+      expansion[inventory.index[l]!.product] = true;
     });
     if (result.next) {
       if (tabs.index != 0) tabs.animateTo(0);
@@ -436,7 +569,8 @@ class _QuickCountState extends State<_QuickCount>
   }
 
   List<_StockLine> matches() {
-    final terms = _searchTerms(search.text);
+    final terms = _searchTerms(search.text).map(_countCompact).toList();
+    if (terms.any((s) => s.isEmpty)) return [];
     return lines
         .where(
           (l) =>
@@ -448,7 +582,7 @@ class _QuickCountState extends State<_QuickCount>
                 _CountFilter.local => local(l),
                 _CountFilter.different => different(l),
               } &&
-              terms.every(l.search.contains),
+              terms.every(inventory.index[l]!.search.contains),
         )
         .toList();
   }
@@ -463,7 +597,7 @@ class _QuickCountState extends State<_QuickCount>
       setState(() {
         shelf = 'location/$code';
         filter = _CountFilter.all;
-        search.clear();
+        resetSearch();
       });
       focus.requestFocus();
       return;
@@ -505,6 +639,7 @@ class _QuickCountState extends State<_QuickCount>
                   _joinFields([
                     line.product.name,
                     _countVariant(line),
+                    inventory.index[line]!.codes.label(),
                     line.lot,
                     line.invoice,
                     line.expiry,
@@ -534,7 +669,7 @@ class _QuickCountState extends State<_QuickCount>
   Future<void> scan() async {
     final code = await scanCameraCode();
     if (!mounted || code == null || code.trim().isEmpty) return;
-    setState(() => search.text = code.trim());
+    setState(() => resetSearch(code.trim()));
     submit(search.text);
   }
 
@@ -559,15 +694,21 @@ class _QuickCountState extends State<_QuickCount>
       'Тоолсон',
       'Зөрүү',
       'Төлөв',
+      'REF',
+      'Код',
+      'Барааны REF',
+      'Барааны SKU',
+      'Барааны код',
     ]);
     for (final e in book.entries.values) {
       final l = e.line;
+      final match = inventory.index[l]!;
       write([
         hub.location,
         hub.userName,
         e.at.toIso8601String(),
         l.product.name,
-        l.product.reference,
+        match.codes.sku,
         l.product.barcode,
         _countVariant(l),
         l.lot,
@@ -579,6 +720,11 @@ class _QuickCountState extends State<_QuickCount>
         '${e.value}',
         _stockText(e.value - l.qty),
         local(l) ? 'Зөвхөн CSV' : 'Үлдэгдэлтэй холбосон',
+        match.codes.ref,
+        match.codes.code,
+        match.product.codes.ref,
+        match.product.codes.sku,
+        match.product.codes.code,
       ]);
     }
     try {
@@ -813,11 +959,11 @@ class _QuickCountState extends State<_QuickCount>
         child: TextField(
           controller: search,
           focusNode: focus,
-          onChanged: (_) => setState(() {}),
+          onChanged: (_) => setState(expansion.clear),
           onSubmitted: submit,
           textInputAction: TextInputAction.search,
           decoration: InputDecoration(
-            hintText: 'Нэр, баркод, лот, нэхэмжлэх №',
+            hintText: 'Нэр, хувилбар, код, REF, SKU, баркод',
             hintStyle: const TextStyle(color: muted, fontSize: 14),
             contentPadding: const EdgeInsets.symmetric(
               vertical: 13,
@@ -830,7 +976,7 @@ class _QuickCountState extends State<_QuickCount>
                     tooltip: 'Хайлт арилгах',
                     icon: const Icon(Icons.close),
                     onPressed: () {
-                      setState(search.clear);
+                      setState(resetSearch);
                       focus.requestFocus();
                     },
                   ),
@@ -841,7 +987,13 @@ class _QuickCountState extends State<_QuickCount>
         const SizedBox(width: 8),
         IconButton.filled(
           tooltip: 'Камераар уншуулах',
-          icon: const Icon(Icons.qr_code_scanner),
+          icon: const Icon(Icons.qr_code_scanner, color: panelColor),
+          style: IconButton.styleFrom(
+            backgroundColor: green,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(9),
+            ),
+          ),
           onPressed: scan,
           constraints: const BoxConstraints.tightFor(width: 48, height: 48),
         ),
@@ -952,6 +1104,119 @@ class _QuickCountState extends State<_QuickCount>
     ],
   );
 
+  Widget _productRow(_CountProduct product, List<_StockLine> rows, bool wide) {
+    final open = isOpen(product);
+    final done = rows.where(counted).length;
+    final differs = rows.any(different);
+    final color = differs
+        ? warningInk
+        : done > 0
+        ? _accent
+        : muted;
+    final variants = rows.map((l) => inventory.index[l]!.variant).toSet()
+      ..remove('');
+    final subtitle = _joinFields([
+      product.codes.label(),
+      if (variants.isNotEmpty) '${variants.length} хувилбар',
+      if (variants.length != rows.length) '${rows.length} мөр',
+    ]);
+    final label = Row(
+      children: [
+        Icon(open ? Icons.expand_more : Icons.chevron_right, color: _accent),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                product.name,
+                style: const TextStyle(
+                  color: ink,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              if (subtitle.isNotEmpty) ...[
+                const SizedBox(height: 3),
+                Text(
+                  subtitle,
+                  style: const TextStyle(color: muted, fontSize: 13),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+    final progress = Row(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        Text(
+          '$done / ${rows.length}',
+          style: TextStyle(color: color, fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(width: 6),
+        Icon(
+          differs
+              ? Icons.difference_outlined
+              : done == rows.length
+              ? Icons.check_circle_outline
+              : Icons.checklist,
+          size: 20,
+          color: color,
+        ),
+      ],
+    );
+    Widget summary(Iterable<String> values, String suffix) {
+      if (open) return const SizedBox.shrink();
+      final all = values.where((v) => v.isNotEmpty).toSet();
+      return Text(
+        all.isEmpty
+            ? '—'
+            : all.length == 1
+            ? all.single
+            : '${all.length} $suffix',
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(
+          color: muted,
+          fontWeight: FontWeight.w500,
+          fontSize: 13,
+        ),
+      );
+    }
+
+    return Semantics(
+      expanded: open,
+      button: true,
+      child: InkWell(
+        onTap: () => setState(() => expansion[product] = !open),
+        child: Ink(
+          color: open ? activeSurface : panelColor,
+          padding: EdgeInsets.symmetric(
+            horizontal: wide ? 18 : 12,
+            vertical: 12,
+          ),
+          child: wide
+              ? _columns(
+                  label,
+                  summary(rows.map(_countAddress), 'байршил'),
+                  summary(rows.map((l) => l.invoice), 'нэхэмжлэх'),
+                  progress,
+                )
+              : Row(
+                  children: [
+                    Expanded(child: label),
+                    const SizedBox(width: 8),
+                    progress,
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
+
   Widget _countRow(_StockLine line, bool wide) {
     final entry = book.entries[keys[line]];
     final changed = different(line);
@@ -961,31 +1226,37 @@ class _QuickCountState extends State<_QuickCount>
         ? warningInk
         : _accent;
     final expiry = entry?.expiry ?? line.expiry;
+    final match = inventory.index[line]!;
+    final child = !match.product.direct;
+    final variant = _countVariant(line);
     final details = _joinFields([
-      line.product.reference,
-      if (line.product.reference != line.product.barcode) line.product.barcode,
-      if (_countVariant(line) case final variant when variant.isNotEmpty)
-        'Хувилбар · $variant',
+      match.codes.label(child ? match.product.codes : null),
+      if (line.product.barcode != variant) line.product.barcode,
     ]);
     const sub = TextStyle(color: muted, fontSize: 13, height: 1.45);
-    final product = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          line.product.name,
-          style: const TextStyle(
-            color: ink,
-            fontSize: 15,
-            fontWeight: FontWeight.w600,
-            height: 1.4,
+    final product = Padding(
+      padding: EdgeInsets.only(left: child ? (wide ? 32 : 12) : 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            child && variant.isNotEmpty
+                ? 'Хувилбар · $variant'
+                : line.product.name,
+            style: const TextStyle(
+              color: ink,
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              height: 1.4,
+            ),
           ),
-        ),
-        if (details.isNotEmpty) Text(details, style: sub),
-      ],
+          if (details.isNotEmpty) Text(details, style: sub),
+        ],
+      ),
     );
     final address = _joinFields([
       _countAddress(line),
-      if (line.shelf.isNotEmpty) '${_stockText(line.qty)} ш',
+      if (!inventory.catalogOnly.contains(line)) '${_stockText(line.qty)} ш',
       if (line.lot.isNotEmpty) 'Лот ${line.lot}',
     ]);
     final invoice = Column(
@@ -1079,6 +1350,19 @@ class _QuickCountState extends State<_QuickCount>
 
   Widget countList() {
     final results = matches();
+    final grouped = <_CountProduct, List<_StockLine>>{};
+    for (final line in results) {
+      (grouped[inventory.index[line]!.product] ??= []).add(line);
+    }
+    // Flatten the visible rows so long variant lists stay lazily built.
+    final visible = <Object>[];
+    for (final product in grouped.keys) {
+      if (!product.direct) {
+        visible.add(product);
+        if (!isOpen(product)) continue;
+      }
+      visible.addAll(grouped[product]!);
+    }
     final scoped = shelf.isEmpty
         ? lines
         : lines.where((line) => scope(line) == shelf).toList();
@@ -1165,11 +1449,20 @@ class _QuickCountState extends State<_QuickCount>
                                 key: ValueKey((search.text, shelf, filter)),
                                 keyboardDismissBehavior:
                                     ScrollViewKeyboardDismissBehavior.onDrag,
-                                itemCount: results.length,
+                                itemCount: visible.length,
                                 separatorBuilder: (_, i) =>
                                     const Divider(height: 1, color: _rule),
-                                itemBuilder: (_, i) =>
-                                    _countRow(results[i], wide),
+                                itemBuilder: (_, i) {
+                                  final item = visible[i];
+                                  if (item is _CountProduct) {
+                                    return _productRow(
+                                      item,
+                                      grouped[item]!,
+                                      wide,
+                                    );
+                                  }
+                                  return _countRow(item as _StockLine, wide);
+                                },
                               ),
                       ),
                     ],
@@ -1589,7 +1882,7 @@ String _countDescription(
 }) {
   final invoice = _invoiceNumber(l.product.apiStock ?? const {});
   return [
-    l.product.reference,
+    _CountCodes(l.product.apiStock ?? const {}).label(),
     if (_countVariant(l) case final variant when variant.isNotEmpty)
       'Хувилбар · $variant',
     l.lot,

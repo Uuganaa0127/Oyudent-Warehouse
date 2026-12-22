@@ -10,7 +10,14 @@ List<Map<String, dynamic>> _branchRefs(Object? data) {
       refs[id] = {
         ...row,
         'id': id,
-        'name': row['name'] ?? row['branch_name'] ?? row['company_name'] ?? id,
+        'name':
+            row['name'] ??
+            row['branch_name'] ??
+            row['branchName'] ??
+            row['mn_name'] ??
+            row['mnName'] ??
+            row['company_name'] ??
+            id,
       };
   }
   return refs.values.toList();
@@ -42,6 +49,8 @@ String? _siteName(Map row) =>
     _companyLabel(row['name']) ??
     _companyLabel(row['branch_name']) ??
     _companyLabel(row['company_name']) ??
+    _companyLabel(row['companyName']) ??
+    _companyLabel(row['company'] is Map ? row['company']['name'] : null) ??
     _companyLabel(row['code']);
 
 class _Balance {
@@ -86,196 +95,6 @@ List<_Balance> _balances(Map<String, List<_StockLine>> stock) {
     ..sort((a, b) => a.first.product.name.compareTo(b.first.product.name));
 }
 
-class _TransferInvoice {
-  _TransferInvoice(this.from, this.to, this.direction, this.orderId, this.date);
-  final String? from, to, orderId;
-  final String direction, date;
-  final numbers = <String>{};
-  final receipts = <String>{};
-  final receiptIds = <String>{};
-  bool get canLoad =>
-      (orderId != null && from != null) ||
-      (to != null && receiptIds.length == 1);
-  final lines = <_Row>[];
-  final amounts = <num>{};
-  String get title => numbers.singleOrNull ?? _noInvoiceNumber;
-  String get subtitle => _joinFields([
-    direction,
-    date,
-    if (receipts.length == 1 && receipts.single != title)
-      'Орлого № ${receipts.single}',
-  ]);
-  num? get amount =>
-      amounts.singleOrNull ?? _completeSum(lines.map(_transferGross));
-  String get search => _joinFields([title, subtitle]).toLowerCase();
-}
-
-num? _completeSum(Iterable<num?> values) {
-  num total = 0;
-  var any = false;
-  for (final n in values) {
-    if (n == null) return null;
-    any = true;
-    total += n;
-  }
-  return any ? total : null;
-}
-
-num? _transferGross(_Row r) =>
-    _amount(r['gross_line_after'] ?? r['gross_line_total']);
-String _transferLot(_Row r) =>
-    _readDispatchNote(r['note']).fields.lot ?? _stockLot(r);
-
-_Row? _transferProduct(_Row row) {
-  final product = row['product'];
-  final name = _linkedId([
-    row['product_display_name'],
-    row['product_name'],
-    row['productName'],
-    row['product_mn_name'],
-    if (product is Map) product['name'],
-    if (product is String) product,
-    if (row['quantity'] != null || row['qty'] != null) row['name'],
-  ]);
-  final sku = _linkedId([
-    row['sku'],
-    row['product_code'],
-    row['productCode'],
-    if (product is Map) product['code'],
-  ]);
-  if (name == null &&
-      sku == null &&
-      row['product_id'] == null &&
-      row['productId'] == null)
-    return null;
-  return {
-    ...row,
-    if (name != null) 'product_name': name,
-    if (sku != null) 'sku': sku,
-    'quantity': row['quantity'] ?? row['qty'],
-    'gross_line_after':
-        row['gross_line_after'] ??
-        row['grossLineAfter'] ??
-        row['gross_line_total'] ??
-        row['grossLineTotal'],
-    'barcode': row['barcode'] ?? row['barCode'],
-    'batch_number': row['batch_number'] ?? row['batchNumber'] ?? _stockLot(row),
-  };
-}
-
-typedef _RoutePair = ({String from, String to, String? fromId, String? toId});
-
-// A report may give exact IDs, names, or an ordered direction label.
-// Reject any conflicting identifiers instead of trusting an unrelated buyer.
-_RoutePair? _transferRoute(
-  _Row row,
-  Map<String, String> sites,
-  List<_Row> refs, {
-  bool orderHeader = false,
-}) {
-  final order = row['order'];
-  final sources = [row, if (order is Map) order];
-  Set<String> read(List<String> keys) => {
-    for (final s in sources)
-      for (final key in keys)
-        if (_linkedId([s[key]]) case final id?) id,
-  };
-  final fromIds = read([
-    'source_branch_id',
-    'sourceBranchId',
-    'from_branch_id',
-    'fromBranchId',
-    'branch_id',
-    'branchId',
-  ]);
-  final toIds = read([
-    'destination_branch_id',
-    'destinationBranchId',
-    'to_branch_id',
-    'toBranchId',
-    'receiving_branch_id',
-    'receivingBranchId',
-  ]);
-  if (fromIds.length > 1 ||
-      toIds.length > 1 ||
-      [...fromIds, ...toIds].any((id) => !sites.containsKey(id)))
-    return null;
-  final fromNames = read([
-    'source_branch_name',
-    'sourceBranchName',
-    'from_branch_name',
-    'branch_name',
-    'branchName',
-  ]);
-  final toNames = read([
-    'destination_branch_name',
-    'destinationBranchName',
-    'to_branch_name',
-    'receiving_branch_name',
-    'receivingBranchName',
-  ]);
-  final from = {
-    for (final id in fromIds) sites[id]!,
-    ...fromNames.map(_companyLabel).whereType<String>(),
-  };
-  final to = {
-    for (final id in toIds) sites[id]!,
-    ...toNames.map(_companyLabel).whereType<String>(),
-  };
-  if ((from.isEmpty && fromNames.isNotEmpty) ||
-      (to.isEmpty && toNames.isNotEmpty))
-    return null;
-  final label = (row['direction_label'] ?? row['directionLabel'] ?? '')
-      .toString();
-  if (!orderHeader && !label.contains('↔')) {
-    final names = label
-        .split(RegExp(r'[^a-zA-Zа-яА-ЯёЁөүӨҮ0-9]+'))
-        .map(_companyLabel)
-        .whereType<String>()
-        .toList();
-    if (names.length == 2) {
-      final reverse = label.contains('←') || label.contains('<-');
-      from.add(reverse ? names.last : names.first);
-      to.add(reverse ? names.first : names.last);
-    }
-  }
-  if (to.isEmpty) {
-    final buyer = _linkedId([row['company_id'], row['companyId']]);
-    final name = (row['company_name'] ?? row['companyName'] ?? '')
-        .toString()
-        .toLowerCase()
-        .trim();
-    final matches = refs.where((b) {
-      final company = _linkedId([b['company_id'], b['companyId']]);
-      if (buyer != null && company != null) return buyer == company;
-      return name.isNotEmpty &&
-          name == b['name']?.toString().toLowerCase().trim();
-    }).toList();
-    if (matches.length == 1 &&
-        sites.containsKey(matches.single['id'].toString())) {
-      final id = matches.single['id'].toString();
-      toIds.add(id);
-      to.add(sites[id]!);
-    } else if (!orderHeader &&
-        buyer == null &&
-        matches.isEmpty &&
-        _companyLabel(name) != null) {
-      to.add(_companyLabel(name)!);
-    }
-  }
-  if (from.length != 1 || to.length != 1 || from.single == to.single)
-    return null;
-  String? resolve(Set<String> explicit, String site) =>
-      explicit.singleOrNull ??
-      sites.keys.where((key) => sites[key] == site).singleOrNull;
-  return (
-    from: from.single,
-    to: to.single,
-    fromId: resolve(fromIds, from.single),
-    toId: resolve(toIds, to.single),
-  );
-}
-
 class _BranchOverview extends StatefulWidget {
   const _BranchOverview({
     required this.api,
@@ -296,6 +115,7 @@ class _BranchOverviewState extends State<_BranchOverview> {
   final locations = <({String site, String name, int rows})>[];
   List<_Balance> balances = [];
   final transfers = <Object, _TransferInvoice>{};
+  int remainingDetails = 0;
   bool showProducts = false;
   String? direction;
   final values = <String, Future<_Valuation>>{};
@@ -426,11 +246,11 @@ class _BranchOverviewState extends State<_BranchOverview> {
     setState(() => loading = false);
   }
 
-  void addTransfer(_Row row, {bool orderHeader = false}) {
+  void addTransfer(_Row row, {bool orderHeader = false, List<_Row>? refs}) {
     final route = _transferRoute(
       row,
       branchSites,
-      widget.branches,
+      refs ?? widget.branches,
       orderHeader: orderHeader,
     );
     if (route == null) return;
@@ -449,13 +269,7 @@ class _BranchOverviewState extends State<_BranchOverview> {
     };
     if (ids.length > 1) return;
     final id = ids.singleOrNull;
-    final incoming = _linkedId([
-      row['receiving_invoice_id'],
-      row['incoming_invoice_id'],
-      row['transfer_in_invoice_id'],
-      row['receivingInvoiceId'],
-      row['incomingInvoiceId'],
-    ]);
+    final incoming = _transferReceiptId(row);
     final out = _invoiceNumber({
       'invoice_number':
           row['out_invoice_number'] ??
@@ -472,12 +286,17 @@ class _BranchOverviewState extends State<_BranchOverview> {
       id ??
           (incoming != null
               ? ('receipt', incoming)
-              : (ref.isEmpty ? row : ('ref', ref, date))),
+              : (ref.isEmpty
+                    ? row
+                    : ('ref', ref, date, _transferWarehouse(row)))),
     );
     final invoice = transfers.putIfAbsent(
       key,
       () => _TransferInvoice(route.fromId, route.toId, direction, id, date),
     );
+    if (invoice.date.isEmpty) invoice.date = date;
+    if (_transferWarehouse(row) case final place?)
+      invoice.warehouses.add(place);
     if (incoming != null) invoice.receiptIds.add(incoming);
     if (ref.isNotEmpty) invoice.numbers.add(ref);
     final receipt = _linkedId([
@@ -497,6 +316,7 @@ class _BranchOverviewState extends State<_BranchOverview> {
     final embedded =
         row['items'] ?? row['lines'] ?? row['products'] ?? order?['items'];
     final entries = embedded is List ? _asMapList(embedded) : [row];
+    final items = <_Row>[];
     for (final item in entries) {
       if (embedded is List) {
         if (route.fromId == null ||
@@ -516,25 +336,37 @@ class _BranchOverviewState extends State<_BranchOverview> {
               refs: widget.branches,
             ))
           continue;
-        final target = _linkedId([
-          item['destination_branch_id'],
-          item['to_branch_id'],
-          item['receiving_branch_id'],
-        ]);
-        if (target != null && target != route.toId) continue;
+        final childRoute = _transferRoute(
+          {
+            ...item,
+            'linked_source_id': route.fromId,
+            'linked_branch_id': route.toId,
+          },
+          branchSites,
+          refs ?? widget.branches,
+        );
+        if (childRoute != route) continue;
       }
-      if (_transferProduct(item) case final product?)
-        invoice.lines.add(product);
+      if (_transferProduct(item) case final product?) {
+        if (orderHeader) {
+          items.add(product);
+        } else {
+          invoice.addReportLine(product);
+        }
+      }
     }
+    if (orderHeader) invoice.useOrderLines(items);
   }
 
   Future<void> hydrate(_TransferInvoice transfer) async {
-    if (transfer.lines.isNotEmpty || !transfer.canLoad) return;
+    if (!transfer.canLoad) return;
+    transfer.checkedDetails = true;
     if (transfer.orderId != null && transfer.from != null)
       await loadOrder(transfer);
     final receipt = transfer.receiptIds.singleOrNull;
     final branch = transfer.to;
-    if (transfer.lines.isNotEmpty || receipt == null || branch == null) return;
+    if (transfer._orderLines.isNotEmpty || receipt == null || branch == null)
+      return;
     try {
       // Only a receiving invoice explicitly linked to this transfer qualifies.
       final lines = await _invoiceLines(
@@ -543,24 +375,30 @@ class _BranchOverviewState extends State<_BranchOverview> {
         receipt,
         refs: widget.branches,
       );
+      final received = <_Row>[];
       for (final line in lines) {
-        final source = _linkedId([
-          line['source_order_id'],
-          line['out_order_id'],
-        ]);
+        final sender = _receiptSourceBranch(line);
+        if (_conflictingReceipt(line) ||
+            sender != null && sender != transfer.from)
+          continue;
+        final source = _receiptSourceOrder(line);
         if (source != null &&
             transfer.orderId != null &&
             source != transfer.orderId)
           continue;
-        final number = _invoiceNumber(line);
+        final number = _receivingNumber(line);
         if (number.isNotEmpty) transfer.receipts.add(number);
         if (_transferProduct({
               ...line,
-              'quantity': line['first_quantity'] ?? line['quantity'],
+              'quantity':
+                  line['first_quantity'] ??
+                  line['received_quantity'] ??
+                  line['quantity'],
             })
             case final product?)
-          transfer.lines.add(product);
+          received.add(product);
       }
+      transfer.useOrderLines(received);
     } on Exception {
       // Unknown products and quantities stay unavailable.
     }
@@ -574,6 +412,7 @@ class _BranchOverviewState extends State<_BranchOverview> {
         transfer.orderId!,
         refs: widget.branches,
       );
+      if (_inactiveTransfer(order)) return;
       final target = _linkedId([
         order['receiving_branch_id'],
         order['destination_branch_id'],
@@ -589,10 +428,10 @@ class _BranchOverviewState extends State<_BranchOverview> {
       addTransfer({
         ...order,
         'order_id': transfer.orderId,
-        'source_branch_id': transfer.from,
-        'destination_branch_id': transfer.to,
+        'linked_source_id': transfer.from,
+        'linked_branch_id': transfer.to,
         'direction_label': transfer.direction,
-      });
+      }, orderHeader: true);
     } on Exception {
       // Keep the confirmed invoice visible even without detail permissions.
     }
@@ -606,60 +445,106 @@ class _BranchOverviewState extends State<_BranchOverview> {
       transferWarning = null;
       transferLoaded = false;
       transfers.clear();
+      remainingDetails = 0;
     });
     try {
       if (!_sites.every(branchSites.containsValue))
         throw const FormatException('Хоёр салбарын эрх шаардлагатай.');
       var reportAvailable = false;
-      try {
-        final rows = _asMapList(
-          await widget.api.get('/order/internal-transfer/list?no_paginate=1'),
-        );
-        if (!mounted) return;
-        for (final row in rows) {
-          addTransfer(row);
-        }
-        reportAvailable = true;
-      } on Exception {
-        // Older installations expose shipped orders without a transfer report.
-      }
-      if (transfers.isEmpty) {
-        var failed = false;
-        for (final source in branchSites.keys) {
-          if (!mounted) return;
-          try {
-            final orders = await _branchDocuments(
-              widget.api,
-              source,
-              widget.branches,
-              outgoing: true,
-            );
-            for (final row in orders) {
-              final status = row['status_code'] ?? row['statusCode'];
-              if (status != 'ORDER_STATUS_DELIVERED' &&
-                  status != 'ORDER_STATUS_SHIPPING')
-                continue;
-              addTransfer(row, orderHeader: true);
-            }
-          } on Exception {
-            failed = true;
-          }
-        }
-        if (failed && !reportAvailable && transfers.isEmpty)
-          throw const FormatException(
-            'Шилжүүлгийн жагсаалтыг татаж чадсангүй.',
+      var missing = 0;
+      var report = <_Row>[], branchInfo = <_Row>[];
+      final orders = <_Row>[], receipts = <_Row>[];
+
+      Future<void> documents(String branch, bool outgoing) async {
+        try {
+          final docs = await _branchDocuments(
+            widget.api,
+            branch,
+            widget.branches,
+            outgoing: outgoing,
+            fillMissing: false,
+            comparison: true,
           );
-        if (failed && transfers.isNotEmpty)
-          transferWarning =
-              'Зарим салбарын мэдээлэл ирээгүй тул дүн дутуу байна.';
-        else if (!reportAvailable)
-          transferWarning = 'Шилжүүлгийн тайлан ирээгүй тул салбар хоорондын зарлагыг харуулав.';
+          (outgoing ? orders : receipts).addAll(docs);
+        } on Exception {
+          missing++;
+        }
       }
-      final pending = transfers.values
-          .where((t) => t.lines.isEmpty && t.canLoad)
-          .toList();
+
+      // A nonempty transfer report may contain only one direction or part
+      // of an invoice. Check both sides independently on every refresh.
+      await Future.wait([
+        () async {
+          try {
+            final data = await widget.api.get(
+              '/order/internal-transfer/list?no_paginate=1',
+            );
+            report = _asMapList(data);
+            reportAvailable = data['data'] is List;
+          } on Exception {
+            /* Older servers expose only orders and receipts. */
+          }
+        }(),
+        () async {
+          try {
+            branchInfo = _branchRefs(
+              await widget.api.get('/branch/list?no_paginate=1'),
+            );
+          } on Exception {
+            /* Optional company identity enrichment. */
+          }
+        }(),
+        for (final id in branchSites.keys) ...[
+          documents(id, true),
+          documents(id, false),
+        ],
+      ]);
+      if (!mounted) return;
+      final refs = [
+        for (final b in widget.branches)
+          {
+            // Keep the authorized branch ID and name even if the wider list
+            // contains branches that this account cannot access.
+            ...?branchInfo
+                .where(
+                  (r) =>
+                      r['id'] == b['id'] &&
+                      (_siteName(r) == null || _siteName(r) == _siteName(b)),
+                )
+                .singleOrNull,
+            ...b,
+          },
+      ];
+      final sources = _TransferSources(branchSites, refs)
+        ..collect(orders, receipts);
+      for (final row in orders) {
+        if (sources.linkedOrder(row) case final header?) {
+          addTransfer(header, orderHeader: true, refs: refs);
+        }
+      }
+      for (final row in receipts) {
+        if (sources.receiptOnly(row) case final header?)
+          addTransfer(header, refs: refs);
+      }
+      for (final row in report) {
+        if (sources.report(row) case final item?) addTransfer(item, refs: refs);
+      }
+      if (!reportAvailable &&
+          missing == branchSites.length * 2 &&
+          transfers.isEmpty) {
+        throw const FormatException('Шилжүүлгийн жагсаалтыг татаж чадсангүй.');
+      }
+      if (missing > 0) {
+        transferWarning = 'Зарим салбарын баримт ирээгүй тул жагсаалт дутуу байж болно. Шинэчилж дахин шалгана уу.';
+      } else if (!reportAvailable) {
+        transferWarning = 'Шилжүүлгийн тайлан ирээгүй тул холбогдсон орлого, зарлагыг харуулав.';
+      }
+      final pending = transfers.values.where((t) => t.needsDetails).toList();
+      if (pending.isNotEmpty) setState(() => remainingDetails = pending.length);
       for (var i = 0; mounted && i < pending.length; i += 4) {
-        await Future.wait(pending.skip(i).take(4).map(hydrate));
+        final batch = pending.skip(i).take(4).toList();
+        await Future.wait(batch.map(hydrate));
+        if (mounted) setState(() => remainingDetails -= batch.length);
       }
       transferLoaded = true;
     } catch (e) {
@@ -770,9 +655,37 @@ class _BranchOverviewState extends State<_BranchOverview> {
             const SizedBox(width: 6),
             PopupMenuButton<String>(
               tooltip: 'Шилжүүлгийн чиглэл',
-              icon: Icon(
-                Icons.filter_list_rounded,
-                color: direction == null ? muted : green,
+              child: Container(
+                height: 42,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  color: direction == null ? inputSurface : activeSurface,
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(
+                    color: direction == null ? lineColor : green,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.swap_horiz_rounded,
+                      color: direction == null ? muted : green,
+                    ),
+                    if (MediaQuery.sizeOf(ctx).width > 650) ...[
+                      const SizedBox(width: 8),
+                      Text(
+                        direction ?? 'Хоёр чиглэл',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: ink,
+                          fontSize: 13,
+                        ),
+                      ),
+                      const Icon(Icons.expand_more, size: 18, color: muted),
+                    ],
+                  ],
+                ),
               ),
               initialValue: direction ?? '',
               onSelected: (v) =>
@@ -797,7 +710,7 @@ class _BranchOverviewState extends State<_BranchOverview> {
           title: t.title,
           info: t.subtitle,
           load: () async {
-            if (t.lines.isEmpty) {
+            if (t.lines.isEmpty && !loadingTransfers) {
               await hydrate(t);
               if (mounted) setState(() {});
             }
@@ -818,12 +731,19 @@ class _BranchOverviewState extends State<_BranchOverview> {
       _transferLot(r),
       r['barcode'],
       r['product_code'],
+      r['ref_number'],
+      r['refNumber'],
+      r['ref'],
+      r['variant_name'],
+      r['variant_code'],
       r['warehouse_name'],
     ]);
     final invoices = <_TransferInvoice>[];
     final lines = <(_TransferInvoice, _Row)>[];
     var incomplete = 0;
-    for (final t in transfers.values) {
+    final sorted = transfers.values.toList()
+      ..sort((a, b) => b.date.compareTo(a.date));
+    for (final t in sorted) {
       if (direction != null && t.direction != direction) continue;
       if (terms.isNotEmpty &&
           !matches(_joinFields([t.search, ...t.lines.map(describe)])))
@@ -875,7 +795,13 @@ class _BranchOverviewState extends State<_BranchOverview> {
                   transferWarning!,
                   style: const TextStyle(color: warningInk, fontSize: 12),
                 ),
-              if (incomplete > 0)
+              if (remainingDetails > 0) ...[
+                Text(
+                  'Барааны мэдээллийг шалгаж байна · $remainingDetails баримт',
+                  style: const TextStyle(color: muted, fontSize: 12),
+                ),
+                const LinearProgressIndicator(),
+              ] else if (incomplete > 0)
                 Text(
                   '$incomplete нэхэмжлэхийн барааны мэдээлэл дутуу.',
                   style: const TextStyle(color: warningInk, fontSize: 12),
@@ -885,9 +811,15 @@ class _BranchOverviewState extends State<_BranchOverview> {
         ),
         Expanded(
           child: n == 0
-              ? const Center(
+              ? Center(
                   child: Text(
-                    'Хоёр салбарын хооронд тохирох шилжүүлэг олдсонгүй.',
+                    remainingDetails > 0
+                        ? 'Барааны мэдээллийг татаж байна…'
+                        : showProducts && incomplete > 0
+                        ? 'Нэхэмжлэхийг нээж барааны мэдээллийг дахин татна уу.'
+                        : transferWarning != null
+                        ? 'Шилжүүлгийн мэдээлэл дутуу байна. Дахин шинэчилнэ үү.'
+                        : 'Хоёр салбарын хооронд тохирох шилжүүлэг олдсонгүй.',
                     textAlign: TextAlign.center,
                   ),
                 )
@@ -922,7 +854,9 @@ class _BranchOverviewState extends State<_BranchOverview> {
                             r['warehouse_name'],
                           ]);
                     return InkWell(
-                      onTap: () => openTransfer(t),
+                      onTap: loadingTransfers && t.lines.isEmpty
+                          ? null
+                          : () => openTransfer(t),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
                           vertical: 13,
@@ -1042,7 +976,7 @@ class _BranchOverviewState extends State<_BranchOverview> {
 
   @override
   Widget build(BuildContext context) {
-    final waiting = page == 2 ? loadingTransfers : loading;
+    final waiting = page == 2 ? loadingTransfers && transfers.isEmpty : loading;
     return DefaultTabController(
       length: 3,
       child: Scaffold(
@@ -1059,7 +993,7 @@ class _BranchOverviewState extends State<_BranchOverview> {
             const _DataLabel(),
             IconButton(
               tooltip: 'Шинэчлэх',
-              onPressed: waiting
+              onPressed: (page == 2 ? loadingTransfers : loading)
                   ? null
                   : page == 2
                   ? loadTransfers
@@ -1099,7 +1033,10 @@ class _BranchOverviewState extends State<_BranchOverview> {
                                     horizontal: 3,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: _railColor,
+                                    color: site == _sites.first
+                                        ? activeSurface
+                                        : const Color(0xffeceaff),
+                                    border: Border.all(color: lineColor),
                                     borderRadius: BorderRadius.circular(12),
                                   ),
                                   padding: const EdgeInsets.all(12),
@@ -1115,7 +1052,7 @@ class _BranchOverviewState extends State<_BranchOverview> {
                                           Text(
                                             site,
                                             style: const TextStyle(
-                                              color: Colors.white,
+                                              color: ink,
                                               fontWeight: FontWeight.bold,
                                             ),
                                           ),
@@ -1134,7 +1071,7 @@ class _BranchOverviewState extends State<_BranchOverview> {
                                                       ? '…'
                                                       : 'Мэдээлэлгүй'),
                                               style: const TextStyle(
-                                                color: Colors.white,
+                                                color: ink,
                                                 fontSize: 18,
                                                 fontWeight: FontWeight.bold,
                                               ),

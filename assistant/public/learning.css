@@ -8,10 +8,12 @@ dialog:has(.lr)>div:first-child{margin-bottom:14px}
 .lr-metrics>div{background:var(--soft);border:1px solid var(--line);padding:11px 15px;border-radius:12px;display:grid;gap:3px}
 .lr-metrics span{font-size:13px;color:var(--muted)}
 .lr-metrics b{font-size:25px;letter-spacing:-.65px;line-height:1.25;font-weight:620}
-.lr-metrics>div:first-child{background:var(--tint);color:var(--brand)}
+.lr-metrics>div:first-child{background:var(--tint);color:var(--brand);border-color:#b7e6de}
+.lr-metrics>div:nth-child(3){background:#eaf6ff}
+.lr-metrics>div:last-child{background:#f4f1ff;border-color:#dad3f0}
 .lr nav{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--lr-line);margin:13px 0 18px}
 .lr nav button{border-radius:0;border:0;border-bottom:3px solid transparent;background:none;padding:10px 14px;color:var(--muted)}
-.lr nav button.current{color:var(--brand);border-color:var(--brand)}
+.lr nav button.current{color:var(--brand);border-color:var(--brand);background:linear-gradient(transparent,var(--tint))}
 .lr-content,.lr-corrections{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
 .lr-head,.lr-run,.lr-progress{display:flex;gap:10px;align-items:center;justify-content:space-between}
 .lr h3{font-size:17px;margin-bottom:4px;letter-spacing:-.3px}

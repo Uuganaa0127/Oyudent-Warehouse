@@ -8,7 +8,7 @@ A Windows desktop and web app for Тойм, Агуулах, Бараа, Орло
 
 - Use **Бараа нэмэх → Зураг, бичвэрээс бөглөх** or edit a product. Read a label with Windows OCR, paste the source text or select an image or text from a PDF. Check the suggested name, REF, packaging, barcode and translation before saving. The existing **Орлого** flow handles receiving.
 - **Ноорог хадгалах** saves a local draft. **Бараа хадгалах** registers the product and variants after review. When offline, choose **Бараа · Офлайн ажиллах** at sign-in. After login, select the correct branch and use **Барааны хэрэгслүүд → Офлайн ноорог оруулах** to explicitly open an unassigned draft.
-- **CSV тооллого** on the offline page reads a branch stock export on this PC. Save the draft or download the differences before closing it. CSV counts never post changes to live stock.
+- **CSV тооллого** on the offline page reads a branch stock export on this PC. Open a product to see its variants and shelves. Use REF, SKU or a barcode to narrow the list. Older CSVs and drafts are supported. Save the draft or download the differences before closing it. CSV counts never post changes to live stock.
 - The PC toolbar in **Бараа** has **PC AI**, **Вэб хайлт**, **AI сургалт** and **Экспорт**. Use **Вэб хайлт** to research a product online, check the source and apply the result to the current form. Turning on PC AI alone does not search websites. Other tools include file import and the glossary.
 - Edit **Монгол тайлбар** and **Англи тайлбар** together. For older APIs with one description field the app writes labeled MN and EN sections. Existing descriptions stay untouched if neither text changes.
 - To save a training example, add the source text, Mongolian name and both descriptions. Review the text, select **AI сургалтад батлах**, then save the draft or product. Editing the text clears that selection for another review. **AI сургалт** shows learning and corrections. **Экспорт** offers reviewed records by brand, including JSONL for training. Approval and export work with PC AI off. Saving examples does not train or replace the model by itself.
@@ -19,7 +19,7 @@ A Windows desktop and web app for Тойм, Агуулах, Бараа, Орло
 
 ## Windows desktop
 
-Close the previous launcher with **Stop and exit** before opening the 1.6.0 x64 EXE. It opens a resizable Windows application window with an embedded Microsoft Edge WebView2 control. Warehouse starts its own loopback service on port 8781. No browser tab is needed. Close the window and confirm to exit. Reopening the same build while it is running brings the window to the front.
+Close the previous launcher with **Stop and exit** before opening the 1.7.0 x64 EXE. It opens a resizable Windows application window with an embedded Microsoft Edge WebView2 control. Warehouse starts its own loopback service on port 8781. No browser tab is needed. Close the window and confirm to exit. Reopening the same build while it is running brings the window to the front.
 
 Install the [Microsoft WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) if the runtime is missing. The package includes the loader. Data stays under `%LOCALAPPDATA%/Oyudent/Warehouse`. The desktop profile is separate from browser storage. Finish or export any unsent browser drafts before switching. Local box requests are shared only by clients connected to the same warehouse server.
 
@@ -39,8 +39,8 @@ Set `version: X.Y.Z+N` in `pubspec.yaml`. Increase N for every build and X.Y.Z f
     node --test tools/test_pc_count.cjs
     flutter test --dart-define=WAREHOUSE_INBOX=true --dart-define=WAREHOUSE_PC=true
     flutter build web --no-web-resources-cdn --dart-define=WAREHOUSE_INBOX=true --dart-define=WAREHOUSE_PC=true
-    python3 tools/windows/build.py python-3.14.11-embed-amd64.zip webview.nupkg node-v24.24.0-win-x64.zip build/Oyudent-Warehouse-1.6.0-Windows-x64.exe
-    python3 tools/windows/check.py build/Oyudent-Warehouse-1.6.0-Windows-x64.exe
+    python3 tools/windows/build.py python-3.14.11-embed-amd64.zip webview.nupkg node-v24.24.0-win-x64.zip build/Oyudent-Warehouse-1.7.0-Windows-x64.exe
+    python3 tools/windows/check.py build/Oyudent-Warehouse-1.7.0-Windows-x64.exe
 
 The package check compares Windows version resources with the embedded web build and tests the bundled server on loopback. Before publishing, run the EXE on Windows x64. Check sign-in, maximize, minimize, restore, a second launch, CSV download and exit. Confirm the server shuts down with the window. No step here publishes files or tags.
 
@@ -78,7 +78,7 @@ Use **Нэхэмжлэх** on **Тойм** or open **Орлого**. Pick **Ор
 
 ## Compare Oyudent and Centech
 
-Open **Салбар харьцуулах** on the dashboard. The comparison is read-only. Use **Үлдэгдэл** to search both inventories and expand a product to see the lots and locations behind its totals. **Агуулах** lists warehouse locations by branch. Open **Шилжүүлэг** and select **Нэхэмжлэх** to see transfer invoices or **Бараа** to see their product lines. Filter by direction, then search by invoice, product, barcode or lot. Select an invoice to see its products. The transfer report is the primary source. Where it has no matching records, the app checks confirmed interbranch orders in shipping or delivered status. Orders with no verifiable direction are excluded.
+Open **Салбар харьцуулах** on the dashboard. The comparison is read-only. Use **Үлдэгдэл** to search both inventories and expand a product to see the lots and locations behind its totals. **Агуулах** lists warehouse locations by branch. Open **Шилжүүлэг** and select **Нэхэмжлэх** to see transfer invoices or **Бараа** to see their product lines. Filter by direction, then search by invoice, product, barcode or lot. Select an invoice to see its products. Every refresh checks the transfer report, both branches’ outgoing orders and their incoming receipts. A linked order or receipt can fill gaps in the report. Only verified interbranch directions are included. A shipment and its linked receipt are counted once. The receiving fallback uses the original received quantity when available. A warning indicates unavailable lists or invoice details. Incomplete paginated lists retry in standard paging mode with the branch and filters preserved.
 
 The signed-in view uses the account’s branch references, available stock, warehouse references and internal transfer report. A dash means a branch was unavailable. Zero means the branch loaded but had no available units for that row. Unassigned locations are only shown when the branch stock identifies them. A missing linked invoice number or unavailable product detail is shown as missing.
 
@@ -106,7 +106,7 @@ Review requires GET_API_V1_WAREHOUSE_COUNTS_REVIEW. Decisions also require POST_
 
 Counts include branch lots and registered catalog variants without balances. The app follows paginated responses and keeps the branch filter on each request. Entries marked **Зөвхөн CSV** lack a unique stock ID. They remain in the local branch draft after other entries are submitted. Export them for review. The app looks up printed invoice numbers by verified receipt or stock ID within this branch. A dash means no unambiguous printed number was available.
 
-Choose **Тооллого** in navigation or **Тоолох** on the dashboard after signing in. Select a location and search or scan a code. A unique match opens the quantity entry on scan or Enter. Choose the correct lot when there are several matches. Enter the physical count, including zero for an empty shelf. Press Enter or **Хадгалаад үргэлжлүүлэх** for the next item. Check **Зөрүү хянах** to compare the count with the branch stock snapshot.
+Choose **Тооллого** in navigation or **Тоолох** on the dashboard after signing in. Products appear first. Expand a product to choose its variant, shelf and lot. Search by product name, variant name, REF, SKU, code, barcode, lot or invoice. Search results expand to show matching variants. Scanning a unique code or pressing Enter opens count entry. A product with only a single plain lot opens directly. Enter the physical count, including zero for an empty shelf. Press Enter or **Хадгалаад үргэлжлүүлэх** for the next item. Check **Зөрүү хянах** to compare the count with the branch stock snapshot.
 
 Each line in **Тооллого** identifies the current variant, lot, shelf and known shelf balance. If one barcode matches multiple shelves, scan a shelf QR or choose the shelf and lot. Count each separately. The draft and CSV keep each shelf’s result. For a split lot the quick report sends one total for the stock ID after all placements have counts, the shelf balances match the branch snapshot and the counted dates agree. Missing counts and inconsistent data stay in review. Use **Тавиурын тооллого** to correct how quantities are distributed between shelves.
 

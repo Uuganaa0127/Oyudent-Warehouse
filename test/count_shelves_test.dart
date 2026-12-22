@@ -55,6 +55,10 @@ void main() {
             await t.pumpAndSettle();
             await tap(find.text('Тоолох').last);
             expect(find.text('0 / 2 тоолсон'), findsOneWidget);
+            expect(find.text('Cement'), findsOneWidget);
+            expect(find.textContaining('Хувилбар · A2'), findsNothing);
+            expect(find.textContaining('1 хувилбар · 2 мөр'), findsOneWidget);
+            await tap(find.text('Cement'));
             expect(find.textContaining('Хувилбар · A2'), findsNWidgets(2));
             expect(find.textContaining('Тавиур A-11 · 4 ш'), findsOneWidget);
             expect(find.textContaining('Тавиур B-12 · 6 ш'), findsOneWidget);

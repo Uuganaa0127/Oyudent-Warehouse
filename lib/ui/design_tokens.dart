@@ -1,20 +1,21 @@
 part of '../main.dart';
 
-// Midnight surfaces with luminous signals. Keep text and status colors solid
-// so numbers remain readable at a distance and in low light.
-const canvas = Color(0xFF080E19);
-const deepSpace = Color(0xFF06101C);
-const panelColor = Color(0xFF101C2D);
-const deepSpaceMid = Color(0xFF17273C);
-const inputSurface = Color(0xFF0B1626);
-const lineColor = Color(0xFF30445D);
-const ink = Color(0xFFF0F6FF);
-const muted = Color(0xFFACC0D7);
-const green = Color(0xFF52F2C4);
-const aquaGlow = Color(0xFF62DDF9);
-const violet = Color(0xFFC1ADFF);
-const warningInk = Color(0xFFFFCF7E);
-const warningSurface = Color(0xFF372D20);
-const errorInk = Color(0xFFFF90AA);
-const errorSurface = Color(0xFF402033);
-const activeSurface = Color(0xFF10383C);
+// Light, low-glare work surfaces. Keep the saturated accents dark enough
+// to read as text on both white and the tinted status backgrounds.
+const canvas = Color(0xFFF1F6FC);
+const panelColor = Color(0xFFFFFFFF);
+const deepSpace = panelColor;
+const deepSpaceMid = Color(0xFFE9F0FA);
+const inputSurface = Color(0xFFF8FAFE);
+const lineColor = Color(0xFFC7D6E7);
+const inputOutline = Color(0xFF91A8C2);
+const ink = Color(0xFF10233D);
+const muted = Color(0xFF4D627B);
+const green = Color(0xFF007767);
+const aquaGlow = Color(0xFF006B9D);
+const violet = Color(0xFF6143BE);
+const warningInk = Color(0xFF864600);
+const warningSurface = Color(0xFFFFF2D6);
+const errorInk = Color(0xFFB11D49);
+const errorSurface = Color(0xFFFFE9F0);
+const activeSurface = Color(0xFFD9F8F3);

@@ -22,15 +22,15 @@
   display: grid;
   gap: 10px;
   grid-template-columns: minmax(0,1fr);
-  background: linear-gradient(105deg,#133236,#13233a);
-  border: 1px solid #2c6263;
+  background: linear-gradient(105deg,#e5faf6,#f0f6ff);
+  border: 1px solid #b7e6de;
   border-left: 3px solid var(--brand);
   padding: 16px;
   border-radius: 11px;
   margin: 14px 0 18px;
 }
 .dataset h3 { margin: 0; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 16px }
-.dataset h3 span { color: var(--link); font: 600 12px/1.4 ui-monospace,monospace; letter-spacing: .08em }
+.dataset h3 span { color: var(--violet); font: 600 12px/1.4 ui-monospace,monospace; letter-spacing: .08em; padding: 3px 7px; border: 1px solid #d6ccf7; background: #f3f0ff; border-radius: 5px }
 .dataset p { margin: 0; font-size: 14px; line-height: 1.45 }
 .dataset details { font-size: 13px; overflow-wrap: anywhere }
 .dataset ul { padding: 0; margin: 8px 0; list-style: none }
@@ -41,4 +41,5 @@
 #dataset-status { font-size: 13px; color: var(--ink); overflow-wrap: anywhere }
 #dataset-status:empty { display: none }
 .ex-panel { margin-top: 10px; gap: 13px }
+#modal>.dataset:first-of-type { margin-top: 0 }
 @media(max-width: 530px) { .dataset button { width: 100% } }

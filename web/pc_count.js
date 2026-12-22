@@ -1,9 +1,10 @@
 // Local inventory reconciliation. Stock and drafts live only in this dialog or in user-selected files.
 (() => {
   'use strict';
-  const stockHeader = ['Эх сурвалж', 'Салбар', 'Бараа', 'Хувилбар', 'SKU', 'Баркод',
+  const legacyHeader = ['Эх сурвалж', 'Салбар', 'Бараа', 'Хувилбар', 'SKU', 'Баркод',
     'Агуулах', 'Тавиур', 'Лот', 'Нэхэмжлэхийн дугаар', 'Дуусах огноо', 'Үлдэгдэл'];
-  const draftHeader = [...stockHeader, 'Тоолсон', 'Тоолсон дуусах огноо', 'Тоолсон огноо'];
+  const stockHeader = [...legacyHeader, 'Барааны ID', 'REF'];
+  const countHeader = ['Тоолсон', 'Тоолсон дуусах огноо', 'Тоолсон огноо'];
   const reportHeader = ['Салбар', 'Огноо', 'Бараа', 'SKU', 'Баркод', 'Хувилбар', 'Лот',
     'Нэхэмжлэхийн дугаар', 'Системийн дуусах огноо', 'Тоолсон дуусах огноо',
     'Агуулах', 'Тавиур', 'Систем', 'Тоолсон', 'Зөрүү'];
@@ -25,7 +26,7 @@
         else if (text[i+1] === '"') { field += '"'; i++; }
         else { quoted = false; ended = true; }
       } else if (c === ',' || c === '\r' || c === '\n' || c === undefined) {
-        if (row.length >= draftHeader.length) fail('CSV файлын баганын тоо буруу байна.');
+        if (row.length >= stockHeader.length + countHeader.length) fail('CSV файлын баганын тоо буруу байна.');
         row.push(field.replace(/^'(?=\s*[=+@-])/, ''));
         field = ''; ended = false;
         if (c === ',') continue;
@@ -66,8 +67,9 @@
   function importFile(text) {
     const [header, ...lines] = readCSV(text);
     const matches = schema => header?.length === schema.length && schema.every((key, i) => header[i] === key);
-    const draft = matches(draftHeader);
-    if (!draft && !matches(stockHeader)) fail('Хяналт цэснээс татсан үлдэгдлийн CSV эсвэл тооллогын ноорог сонгоно уу.');
+    const schema = [stockHeader, legacyHeader].find(cols => matches(cols) || matches([...cols, ...countHeader]));
+    if (!schema) fail('Тойм цэснээс татсан үлдэгдлийн CSV эсвэл тооллогын ноорог сонгоно уу.');
+    const draft = header.length > schema.length;
     if (!lines.length) fail('Файлд тоолох бараа алга.');
     const branch = lines[0][1]?.trim();
     if (!branch || /[\r\n\t]/.test(branch)) fail('Салбарын нэр дутуу эсвэл буруу байна.');
@@ -78,16 +80,35 @@
         if (!fields[2].trim()) fail('Барааны нэр дутуу байна.');
         if (!/^-?\d{1,15}(?:\.\d{1,16})?$/.test(fields[11])) fail('Үлдэгдлийг шалгана уу.');
         const date = dateInfo(fields[10]);
-        const stock = fields.slice(0, 12);
+        const stock = fields.slice(0, schema.length);
         stock[1] = branch;
         stock[10] = date.text;
-        const count = draft && fields.slice(12).some(Boolean) ? countValue(...fields.slice(12)) : null;
-        return {stock, count, index, day: date.day, search: stock.slice(2, 11).join(' ').toLowerCase()};
+        const values = fields.slice(schema.length);
+        const count = draft && values.some(Boolean) ? countValue(...values) : null;
+        const codes = [stock[3], stock[4], stock[5], stock[13]].filter(Boolean);
+        const search = [...stock.slice(2, 11), stock[13], ...codes.map(compact)].join(' ').toLowerCase();
+        return {stock, count, index, day: date.day, search};
       } catch (e) {
         fail(`${index+2}-р мөр · ${e.message}`);
       }
     });
     return {branch, rows, draft};
+  }
+  function compact(value) {
+    return value.replace(/[\s._/‐‑–—-]+/g, '');
+  }
+  // Only the presentation is grouped. Every lot/shelf keeps its own editable
+  // row, including duplicates. Old downloads have no stable product IDs.
+  function groupProducts(rows) {
+    const groups = new Map();
+    for (const row of rows) {
+      const s = row.stock;
+      const key = s[12]?.trim() ? 'id:' + s[12].trim()
+        : 'name:' + s[2].trim().replace(/\s+/g, ' ').toLowerCase();
+      if (!groups.has(key)) groups.set(key, {key, name: s[2], rows: []});
+      groups.get(key).rows.push(row);
+    }
+    return [...groups.values()];
   }
 
   // Keep fractional system balances exact when comparing them with piece counts.
@@ -113,9 +134,19 @@
     };
   }
   function filter(rows, query, view, day = today()) {
-    const terms = query.toLowerCase().trim().split(/\s+/);
+    const input = query.toLowerCase().trim();
+    const prefix = /^(ref|sku)(?:\s*[:#]\s*|\s+)(\S+)/.exec(input);
+    const codeFilter = prefix && compact(prefix[2]);
+    const terms = (prefix ? input.slice(prefix[0].length) : input).trim()
+      .split(/\s+/).map(term => [term, compact(term)]);
     return rows.filter(row => {
-      if (!terms.every(term => row.search.includes(term))) return false;
+      if (codeFilter) {
+        // Before REF was exported separately, SKU held the product reference.
+        const value = prefix[1] === 'sku' ? row.stock[4] : row.stock[13] || row.stock[4];
+        if (!compact(value).toLowerCase().includes(codeFilter)) return false;
+      }
+      if (!terms.every(([term, code]) => row.search.includes(term) ||
+          (code && code !== term && row.search.includes(code)))) return false;
       switch (view) {
         case 'all': return true;
         case 'pending': return !row.count;
@@ -130,16 +161,18 @@
     return '"' + (/^\s*[=+@-]/.test(s) ? "'" : '') + s.replaceAll('"', '""') + '"';
   }
   function exportCSV(rows, draft) {
-    const lines = [draft ? draftHeader : reportHeader];
+    const legacy = rows[0]?.stock.length === legacyHeader.length;
+    const schema = legacy ? legacyHeader : stockHeader;
+    const lines = [draft ? [...schema, ...countHeader] : [...reportHeader, ...schema.slice(12)]];
     for (const {stock: s, count: c} of rows) {
       if (draft) lines.push([...s, c?.value ?? '', c?.expiry ?? '', c?.at ?? '']);
       else if (c) lines.push([s[1], c.at, s[2], s[4], s[5], s[3], s[8], s[9], s[10], c.expiry,
-        s[6], s[7], s[11], c.value, difference({stock: s, count: c})]);
+        s[6], s[7], s[11], c.value, difference({stock: s, count: c}), ...s.slice(12)]);
     }
     return '\uFEFF' + lines.map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
   }
   if (typeof window === 'undefined') {
-    module.exports = {stockHeader, importFile, readCSV, exportCSV, dateInfo, countValue, difference, changed, filter};
+    module.exports = {stockHeader, importFile, readCSV, exportCSV, dateInfo, countValue, difference, changed, filter, groupProducts};
     return;
   }
 
@@ -165,7 +198,7 @@
       <div id="oc-error" role="alert"></div>
       <div class="oc-work" hidden>
         <div class="oc-tools">
-          <input id="oc-search" type="search" placeholder="Баркод уншуулах, нэр, лот, тавиур, нэхэмжлэхээр хайх…" aria-label="Бараа хайх" autocomplete="off">
+          <input id="oc-search" type="search" placeholder="Нэр, хувилбар, REF, SKU, баркод, лот, тавиур, нэхэмжлэх…" aria-label="Бараа хайх" autocomplete="off">
           <select id="oc-filter" aria-label="Бараа шүүх">
             <option value="all">Бүх бараа</option><option value="pending">Тоолоогүй</option>
             <option value="counted">Тоолсон</option><option value="changed">Зөрүүтэй</option>
@@ -182,8 +215,7 @@
           <progress aria-label="Тооллогын явц"></progress>
         </div>
         <div class="oc-list">
-          <div class="oc-grid oc-labels"><span>Бараа</span><span>Байршил · Лот</span><span>Дуусах огноо</span>
-          <span>Систем</span><span>Тоолсон</span><span>Зөрүү</span></div>
+          <div class="oc-guide">Барааг нээгээд хувилбар, тавиур, лотоо сонгож тоолно уу.</div>
           <div id="oc-rows"></div>
         </div>
         <div class="oc-pages"><span id="oc-range" role="status"></span>
@@ -212,6 +244,7 @@
     const editor = el('#oc-editor'), form = el('form'), file = el('#oc-file');
     const search = el('#oc-search'), select = el('#oc-filter'), pageSize = 30;
     const {pieces, expiry} = form.elements;
+    const expanded = new Map();
     let book, visible = [], selected, page = 0, dirty = false;
     const allowDiscard = () => !dirty || window.confirm('Хадгалаагүй тооллого устна. Үргэлжлүүлэх үү?');
     const warn = event => {
@@ -246,6 +279,7 @@
             !window.confirm('Салбар солих уу? ' + book.branch + ' → ' + next.branch)) return;
         selected = null;
         book = next;
+        expanded.clear();
         dirty = false;
         text('#oc-branch', book.branch + ' · ' + (book.draft ? 'Ноорог' : 'Үлдэгдэл') + ' · Зөвхөн энэ компьютер');
         el('.oc-intro').hidden = true;
@@ -279,7 +313,7 @@
         }
         button.appendChild(span);
       }
-      cell('Бараа', s[2], [s[3], s[4] && 'SKU ' + s[4], s[5]].filter(Boolean).join(' · '));
+      cell('Хувилбар', s[3] || 'Үндсэн', codesFor(s));
       cell('Байршил', [s[6], s[7]].filter(Boolean).join(' · ') || '—',
         [s[8] && 'Лот ' + s[8], s[9] && 'Нэхэмжлэх № ' + s[9]].filter(Boolean).join(' · '));
       cell('Дуусах', s[10] || '—', c && c.expiry !== s[10] ? 'Тоолсон ' + (c.expiry || '—') :
@@ -290,6 +324,66 @@
       cell('Зөрүү', c ? (Number(delta) > 0 ? '+' : '') + delta : '—', '', changed(row) ? 'oc-red' : '');
       button.onclick = () => edit(row);
       return button;
+    }
+    function codesFor(s) {
+      const ref = s[13] || (s.length === legacyHeader.length ? s[4] : '');
+      return [ref && 'REF ' + ref, s[4] && s[4] !== ref && 'SKU ' + s[4], s[5]].filter(Boolean).join(' · ');
+    }
+    function productBlock(group, day, autoOpen) {
+      const {key, name, rows} = group;
+      const details = document.createElement('details');
+      details.className = 'oc-product';
+      details.innerHTML = '<summary><strong></strong><span class="oc-dim"></span><span class="oc-total"></span></summary>';
+      const title = details.querySelector('strong');
+      title.textContent = name;
+      const ref = rows[0].stock[13] || rows[0].stock[4];
+      if (ref && rows.every(({stock}) => (stock[13] || stock[4]) === ref)) {
+        const sub = document.createElement('small');
+        sub.textContent = (rows[0].stock[13] || rows[0].stock.length === legacyHeader.length ? 'REF ' : 'SKU ') + ref;
+        title.append(sub);
+      }
+      const variants = new Set(), places = new Set();
+      let counted = 0, differences = 0;
+      for (const row of rows) {
+        const s = row.stock;
+        variants.add(JSON.stringify([s[3], s[4], s[5], s[13]]));
+        if (s[6] || s[7]) places.add(JSON.stringify([s[6], s[7]]));
+        if (row.count) counted++;
+        if (changed(row)) differences++;
+      }
+      const information = [variants.size + ' хувилбар', places.size && places.size + ' байршил'];
+      details.querySelector('.oc-dim').textContent = information.filter(Boolean).join(' · ');
+      const total = details.querySelector('.oc-total');
+      total.textContent = counted + ' / ' + rows.length + ' тоолсон';
+      if (differences) total.textContent += ' · ' + differences + ' зөрүү';
+      total.dataset.status = differences ? 'changed' : counted === rows.length ? 'done' : 'pending';
+
+      // Opening a large product should not instantiate thousands of DOM nodes.
+      let shown = 0;
+      function show(limit) {
+        const first = shown;
+        if (!shown) details.insertAdjacentHTML('beforeend',
+          '<div class="oc-grid oc-labels"><span>Хувилбар · REF</span><span>Байршил · Лот</span>' +
+          '<span>Дуусах огноо</span><span>Систем</span><span>Тоолсон</span><span>Зөрүү</span></div>');
+        while (shown < Math.min(limit, rows.length)) details.append(rowButton(rows[shown++], day));
+        expanded.set(key, shown);
+        if (shown < rows.length) {
+          const more = document.createElement('button');
+          more.className = 'oc-more';
+          more.textContent = 'Дараагийн ' + Math.min(pageSize, rows.length - shown) + ' мөрийг харах';
+          more.onclick = () => { more.remove(); show(shown + pageSize); };
+          details.append(more);
+        }
+        if (first) details.querySelectorAll('.oc-row')[first].focus();
+      }
+      details.open = expanded.has(key) ? !!expanded.get(key) : autoOpen;
+      if (details.open) show(expanded.get(key) || pageSize);
+      details.ontoggle = () => {
+        if (!details.isConnected) return;
+        if (details.open && !shown) show(pageSize);
+        expanded.set(key, details.open ? shown : 0);
+      };
+      return details;
     }
     function refresh(targetPage = 0) {
       page = targetPage;
@@ -303,11 +397,13 @@
       el('progress').value = counted;
       text('#oc-changed', mismatched);
       el('#oc-report').disabled = !counted;
-      page = Math.min(page, Math.max(0, Math.ceil(visible.length / pageSize) - 1));
+      const groups = groupProducts(visible);
+      page = Math.min(page, Math.max(0, Math.ceil(groups.length / pageSize) - 1));
       const start = page * pageSize;
-      const rows = visible.slice(start, start + pageSize);
+      const rows = groups.slice(start, start + pageSize);
       const target = el('#oc-rows');
-      target.replaceChildren(...rows.map(r => rowButton(r, day)));
+      const autoOpen = !!search.value.trim() && groups.length === 1;
+      target.replaceChildren(...rows.map(group => productBlock(group, day, autoOpen)));
       if (!rows.length) {
         const empty = document.createElement('p');
         empty.className = 'oc-empty';
@@ -316,12 +412,13 @@
           : 'Тохирох бараа олдсонгүй. Хайлтын үг, шүүлтээ шалгана уу.';
         target.appendChild(empty);
       }
-      text('#oc-range', rows.length ? `${start+1}–${start+rows.length} / ${visible.length} мөр` : '0 мөр');
+      text('#oc-range', rows.length ? (start+1) + '–' + (start+rows.length) + ' / ' + groups.length +
+        ' бараа · ' + visible.length + ' мөр' : '0 бараа');
       el('#oc-prev').disabled = !page;
-      el('#oc-next').disabled = start + rows.length >= visible.length;
+      el('#oc-next').disabled = start + rows.length >= groups.length;
       el('.oc-list').scrollTop = 0;
     }
-    search.oninput = select.onchange = () => refresh();
+    search.oninput = select.onchange = () => { expanded.clear(); refresh(); };
     search.onkeydown = e => {
       if (e.key === 'Enter' && !e.isComposing && visible.length === 1) edit(visible[0],true);
     };
@@ -334,7 +431,7 @@
       selected = row;
       const s = row.stock;
       text('#oc-item', s[2]);
-      text('#oc-detail', [s[3], s[4], s[5], s[6], s[7], s[8] && 'Лот ' + s[8], s[9] && '№ ' + s[9],
+      text('#oc-detail', [s[3], codesFor(s), s[6], s[7], s[8] && 'Лот ' + s[8], s[9] && '№ ' + s[9],
         'Систем ' + s[11], 'Дуусах ' + (s[10] || '—')].filter(Boolean).join(' · '));
       pieces.value = row.count?.value ?? '';
       expiry.value = row.count?.expiry ?? s[10];
@@ -355,6 +452,7 @@
       editor.close();
       if(scanning){
         search.value='';
+        expanded.clear();
         refresh();
         search.focus();
         return;

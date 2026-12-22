@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const names = {model:'Орчуулгын загвар',terms:'Нэр томьёо',learning:'Сургалт ба засвар',
+  const names = {model:'Орчуулгын загвар',terms:'Нэр томьёо',learning:'AI сургалт ба засвар',
     brand:'Брэндээр импортлох',pdf:'PDF-ээс авах',crop:'Зураг тайрах',search:'Бараа хайх',
     export:'Файл экспортлох',spell:'Зөв бичих дүрэм'};
   let active = false;
@@ -17,6 +17,7 @@
       if(!r.ok || !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin))throw Error('PC service unavailable');
       const dialog = document.createElement('dialog');
       dialog.className = 'product-utility';
+      dialog.dataset.tool = tool;
       dialog.setAttribute('aria-label',names[tool]);
       dialog.innerHTML = '<header><strong></strong><button autofocus aria-label="Хаах">×</button></header>'+
         '<p role="status">Ачаалж байна…</p><iframe referrerpolicy="origin" allow="clipboard-read; clipboard-write" hidden></iframe>';

@@ -30,6 +30,13 @@ String _countVariant(_StockLine line) {
       '${r['weight']}',
   };
   if (parts.isNotEmpty) return parts.join(' · ');
+  final code = _linkedId([
+    r['variant_code'],
+    r['variantCode'],
+    r['variant_ref'],
+    r['variant_sku'],
+  ]);
+  if (code != null) return code;
   if (_countVariantId(r).isEmpty) return '';
   return line.product.barcode.isNotEmpty
       ? line.product.barcode

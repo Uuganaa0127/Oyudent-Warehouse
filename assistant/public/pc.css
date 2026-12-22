@@ -18,3 +18,12 @@ body[data-ai=off] :is([data-ai-only],#model,#fresh){display:none!important}
 
 .pc-confirm p{white-space:pre-wrap;margin:0 0 18px}
 .pc-confirm .row{justify-content:flex-end}
+
+/* Learning and export already have a named window and close action in the host. */
+body:is([data-tool=learning],[data-tool=export]) dialog#modal:has(.lr,.ex-panel) {
+  width: 100%; max-width: none; height: 100%; max-height: none;
+  margin: 0; border: none; border-radius: 0; box-shadow: none;
+}
+body:is([data-tool=learning],[data-tool=export]) dialog#modal:has(.lr,.ex-panel)>.row:first-child {
+  display: none;
+}

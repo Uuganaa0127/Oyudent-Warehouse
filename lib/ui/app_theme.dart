@@ -12,10 +12,10 @@ class OyudentWarehouseApp extends StatelessWidget {
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       useMaterial3: true,
-      brightness: Brightness.dark,
+      brightness: Brightness.light,
       canvasColor: panelColor,
       splashFactory: InkRipple.splashFactory,
-      splashColor: const Color(0x2452F2C4),
+      splashColor: const Color(0x180083A8),
       iconTheme: const IconThemeData(color: muted),
       listTileTheme: const ListTileThemeData(
         iconColor: muted,
@@ -57,14 +57,14 @@ class OyudentWarehouseApp extends StatelessWidget {
         textColor: green,
         collapsedTextColor: ink,
       ),
-      hoverColor: const Color(0x1668ECFF),
-      focusColor: const Color(0x3368ECFF),
+      hoverColor: const Color(0x0D007BAD),
+      focusColor: const Color(0x200073AC),
       textSelectionTheme: const TextSelectionThemeData(
         cursorColor: aquaGlow,
-        selectionColor: Color(0x5068ECFF),
+        selectionColor: Color(0x4529B8DC),
       ),
       popupMenuTheme: PopupMenuThemeData(
-        color: deepSpaceMid,
+        color: panelColor,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
@@ -72,8 +72,9 @@ class OyudentWarehouseApp extends StatelessWidget {
         ),
       ),
       snackBarTheme: const SnackBarThemeData(
-        backgroundColor: deepSpaceMid,
-        contentTextStyle: TextStyle(color: ink),
+        backgroundColor: ink,
+        actionTextColor: Color(0xFF73F1D6),
+        contentTextStyle: TextStyle(color: panelColor),
       ),
       chipTheme: ChipThemeData(
         backgroundColor: inputSurface,
@@ -93,7 +94,7 @@ class OyudentWarehouseApp extends StatelessWidget {
       colorScheme:
           ColorScheme.fromSeed(
             seedColor: green,
-            brightness: Brightness.dark,
+            brightness: Brightness.light,
             surface: panelColor,
           ).copyWith(
             surfaceTint: Colors.transparent,
@@ -101,7 +102,7 @@ class OyudentWarehouseApp extends StatelessWidget {
             surfaceContainerLow: inputSurface,
             surfaceContainer: panelColor,
             surfaceContainerHigh: deepSpaceMid,
-            surfaceContainerHighest: lineColor,
+            surfaceContainerHighest: deepSpaceMid,
             outlineVariant: lineColor,
             secondaryContainer: activeSurface,
             onSecondaryContainer: aquaGlow,
@@ -116,7 +117,7 @@ class OyudentWarehouseApp extends StatelessWidget {
             error: errorInk,
             onSurface: ink,
             onSurfaceVariant: muted,
-            outline: lineColor,
+            outline: inputOutline,
             primaryContainer: activeSurface,
             onPrimaryContainer: green,
           ),
@@ -148,9 +149,9 @@ class OyudentWarehouseApp extends StatelessWidget {
 
       dividerTheme: const DividerThemeData(color: lineColor, thickness: 1),
       tooltipTheme: TooltipThemeData(
-        textStyle: const TextStyle(color: ink),
+        textStyle: const TextStyle(color: panelColor),
         decoration: BoxDecoration(
-          color: deepSpaceMid,
+          color: ink,
           borderRadius: BorderRadius.circular(8),
         ),
       ),
@@ -174,7 +175,7 @@ class OyudentWarehouseApp extends StatelessWidget {
       visualDensity: VisualDensity.standard,
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        hintStyle: const TextStyle(color: Color(0xFF8FA6C0), fontSize: 14),
+        hintStyle: const TextStyle(color: Color(0xFF596F88), fontSize: 14),
         labelStyle: const TextStyle(color: muted),
         floatingLabelStyle: const TextStyle(
           color: aquaGlow,
@@ -185,11 +186,11 @@ class OyudentWarehouseApp extends StatelessWidget {
         fillColor: inputSurface,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(9),
-          borderSide: const BorderSide(color: lineColor),
+          borderSide: const BorderSide(color: inputOutline),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(9),
-          borderSide: const BorderSide(color: lineColor),
+          borderSide: const BorderSide(color: inputOutline),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(9),

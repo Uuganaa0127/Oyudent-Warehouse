@@ -632,7 +632,7 @@ class _PhotoGrid extends StatelessWidget {
                       ),
                       IconButton.filled(
                         tooltip: 'Хаах',
-                        icon: const Icon(Icons.close),
+                        icon: const Icon(Icons.close, color: panelColor),
                         onPressed: () => Navigator.pop(ctx),
                       ),
                     ],
@@ -657,7 +657,7 @@ class _PhotoGrid extends StatelessWidget {
                 child: IconButton.filled(
                   tooltip: 'Зураг хасах',
                   onPressed: () => remove!(i),
-                  icon: const Icon(Icons.close, size: 18),
+                  icon: const Icon(Icons.close, size: 18, color: panelColor),
                 ),
               ),
           ],

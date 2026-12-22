@@ -5,7 +5,6 @@ const _softGreen = activeSurface;
 const _navy = ink;
 const _subtle = muted;
 const _rule = lineColor;
-const _railColor = Color(0xff0d2b36);
 const _panelShape = RoundedRectangleBorder(
   borderRadius: BorderRadius.all(Radius.circular(12)),
   side: BorderSide(color: lineColor),
@@ -27,12 +26,12 @@ class _WorkspaceGrid extends CustomPainter {
       ..shader = ui.Gradient.radial(
         Offset(size.width * .68, 0),
         math.max(size.width * .66, 480),
-        const [Color(0x1350cede), Colors.transparent],
+        const [Color(0x1358d8e1), Colors.transparent],
       );
     layer.drawRect(bounds, tint);
     final grid = Paint()
       ..shader = ui.Gradient.linear(Offset.zero, const Offset(0, 490), const [
-        Color(0x0f76cfe7),
+        Color(0x13186d86),
         Colors.transparent,
       ])
       ..strokeWidth = 1;
@@ -50,8 +49,7 @@ class _WorkspaceGrid extends CustomPainter {
 }
 
 class _WarehouseBrand extends StatelessWidget {
-  const _WarehouseBrand({this.dark = false});
-  final bool dark;
+  const _WarehouseBrand();
   @override
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
@@ -66,7 +64,7 @@ class _WarehouseBrand extends StatelessWidget {
             colors: [green, aquaGlow],
           ),
           boxShadow: const [
-            BoxShadow(color: Color(0x3054e7db), blurRadius: 18),
+            BoxShadow(color: Color(0x210078a2), blurRadius: 18),
           ],
           borderRadius: BorderRadius.circular(11),
         ),
@@ -97,7 +95,7 @@ class _WarehouseBrand extends StatelessWidget {
                   height: 1.1,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 2.15,
-                  color: dark ? aquaGlow : muted,
+                  color: aquaGlow,
                 ),
               ),
             ],
@@ -154,7 +152,7 @@ class _WarehouseLayout extends StatelessWidget {
               padding: EdgeInsets.fromLTRB(22, 22, 16, 18),
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: _WarehouseBrand(dark: true),
+                child: _WarehouseBrand(),
               ),
             ),
             const Divider(height: 1, color: lineColor),
@@ -217,7 +215,7 @@ class _WarehouseLayout extends StatelessWidget {
                                   borderRadius: BorderRadius.circular(2),
                                   boxShadow: const [
                                     BoxShadow(
-                                      color: Color(0x8062fbd1),
+                                      color: Color(0x4000c6ad),
                                       blurRadius: 8,
                                     ),
                                   ],
@@ -483,12 +481,18 @@ class _StockLine {
     place = (row['warehouse_name'] ?? '').toString().trim();
     date = _warehouseExpiry(row);
     days = date == null ? null : _daysUntil(date!);
-    variant = [
-      row['variant_name'] ?? row['variantName'],
-      row['color_name'],
-      row['size_name'],
-      row['unit_name'],
-    ].whereType<String>().where((s) => s.trim().isNotEmpty).join(' · ');
+    variant =
+        [
+              row['variant_name'] ?? row['variantName'],
+              row['color_name'],
+              row['size_name'],
+              row['unit_name'],
+            ]
+            .whereType<String>()
+            .map((s) => s.trim())
+            .where((s) => s.isNotEmpty)
+            .toSet()
+            .join(' · ');
   }
   final Product product;
   late final String lot, place, variant;
@@ -556,6 +560,8 @@ String _warehouseCsv(List<_StockLine> lines, String location) {
     'Нэхэмжлэхийн дугаар',
     'Дуусах огноо',
     'Үлдэгдэл',
+    'Барааны ID',
+    'REF',
   ]);
   for (final l in lines) {
     add([
@@ -571,6 +577,24 @@ String _warehouseCsv(List<_StockLine> lines, String location) {
       l.invoice,
       l.expiry,
       _stockText(l.qty),
+      _linkedId([
+            l.product.apiStock?['product_id'],
+            l.product.apiStock?['productId'],
+          ]) ??
+          '',
+      _linkedId([
+            for (final key in [
+              'ref_number',
+              'refNumber',
+              'reference',
+              'ref',
+              'product_code',
+              'productCode',
+              'code',
+            ])
+              l.product.apiStock?[key],
+          ]) ??
+          '',
     ]);
   }
   return result.toString();
@@ -1333,7 +1357,7 @@ class _StockDashboardState extends State<_StockDashboard> {
       ),
     );
     return InkWell(
-      hoverColor: const Color(0x0f5ce8fc),
+      hoverColor: const Color(0x100086b0),
       onTap: () => details(l),
       child: Container(
         padding: EdgeInsets.symmetric(
@@ -1614,7 +1638,7 @@ class _WarehouseIllustration extends CustomPainter {
     final grid = Paint()
       ..strokeWidth = 1
       ..shader = ui.Gradient.radial(const Offset(0, 46), 245, const [
-        Color(0x4053d8ea),
+        Color(0x44109db1),
         Colors.transparent,
       ]);
     for (int i = -9; i <= 9; i++) {
@@ -1638,7 +1662,7 @@ class _WarehouseIllustration extends CustomPainter {
       project(124, 124, 0),
       project(-124, 124, 0),
     ];
-    face(platform, const Color(0xff102a40), aquaGlow.withValues(alpha: .75));
+    face(platform, const Color(0xffd9e9fb), aquaGlow.withValues(alpha: .75));
     line(
       [
         platform[1],
@@ -1662,9 +1686,9 @@ class _WarehouseIllustration extends CustomPainter {
       Color shade(double alpha) =>
           Color.alphaBlend(tint.withValues(alpha: alpha), panelColor);
       final rim = tint.withValues(alpha: .74);
-      face([p(0, 1, 0), p(1, 1, 0), p(1, 1, 1), p(0, 1, 1)], shade(.15), rim);
-      face([p(1, 0, 0), p(1, 1, 0), p(1, 1, 1), p(1, 0, 1)], shade(.06), rim);
-      face([p(0, 0, 1), p(1, 0, 1), p(1, 1, 1), p(0, 1, 1)], shade(.28), rim);
+      face([p(0, 1, 0), p(1, 1, 0), p(1, 1, 1), p(0, 1, 1)], shade(.21), rim);
+      face([p(1, 0, 0), p(1, 1, 0), p(1, 1, 1), p(1, 0, 1)], shade(.35), rim);
+      face([p(0, 0, 1), p(1, 0, 1), p(1, 1, 1), p(0, 1, 1)], shade(.08), rim);
       // Tamper tape turns down the near face above the shipping label.
       final tape = tint.withValues(alpha: .36);
       face(

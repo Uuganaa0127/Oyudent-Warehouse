@@ -333,11 +333,11 @@ class _CostBannerState extends State<_CostBanner> {
         padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
         decoration: BoxDecoration(
           gradient: const LinearGradient(
-            colors: [Color(0xff10363d), Color(0xff13243a), Color(0xff1c2240)],
+            colors: [Color(0xffd9f8f3), Color(0xffe3f5ff), Color(0xffeee9ff)],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
-          border: Border.all(color: const Color(0xff28616b)),
+          border: Border.all(color: const Color(0xffa2cfd9)),
           borderRadius: BorderRadius.circular(14),
         ),
         child: Row(

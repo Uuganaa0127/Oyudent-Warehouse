@@ -19,7 +19,7 @@ void main() {
         final theme = tester
             .widget<MaterialApp>(find.byType(MaterialApp))
             .theme;
-        expect(theme?.brightness, Brightness.dark);
+        expect(theme?.brightness, Brightness.light);
         await http.runWithClient(
           () async {
             await tester.pumpWidget(

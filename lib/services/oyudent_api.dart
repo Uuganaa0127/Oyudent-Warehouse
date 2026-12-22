@@ -81,62 +81,86 @@ class OyudentApi {
     );
     final first = await read(uri);
     if (uri.queryParameters['no_paginate'] != '1') return first;
-    // A list endpoint may still return pagination metadata when no_paginate
-    // is requested. Follow page numbers on this same URI only, keeping the
-    // selected branch, filters, sort, and authorization on every request.
-    final all = <dynamic>[];
-    final seen = <String>{};
+    // Some /list routes cap no_paginate results and ignore page numbers in
+    // that mode. Retry an incomplete list once from page 1 in normal mode.
+    // Never mix the two sets of rows or follow a server-provided URL.
     final branch = uri.queryParameters['branch_id'];
-    var body = first;
-    int? expectedPage, total, last;
+    final query = {...uri.queryParametersAll};
+    Uri pageUri(int page) =>
+        uri.replace(queryParameters: {...query, 'page': '$page'});
+    int? total;
     String? branchName;
-    const incomplete = FormatException(
-      'Жагсаалт дутуу ирлээ. Дахин ачаална уу.',
-    );
-    while (true) {
-      final page = _ListPage(body, branch);
-      branchName ??= page.branchName;
-      if (page.branchName != null && branchName != page.branchName) {
-        throw const FormatException('Жагсаалтын салбар зөрж байна.');
+    Future<Map<String, dynamic>?> collect(
+      Map<String, dynamic> start, {
+      bool retry = false,
+    }) async {
+      final all = <dynamic>[];
+      final seen = <String>{};
+      int? last;
+      var body = start;
+      for (var current = 1; ; current++) {
+        final page = _ListPage(body, branch);
+        branchName ??= page.branchName;
+        if (page.branchName != null && branchName != page.branchName) {
+          throw const FormatException('Жагсаалтын салбар зөрж байна.');
+        }
+        total ??= page.total;
+        last ??= page.last;
+        final rows = page.rows;
+        if (rows == null) {
+          if (!retry &&
+              current == 1 &&
+              total == null &&
+              last == null &&
+              !page.more)
+            return start;
+          return null;
+        }
+        if ((page.number != null && page.number != current) ||
+            (page.total != null && page.total != total) ||
+            (page.last != null && page.last != last))
+          return null;
+        all.addAll(rows);
+        final count = total;
+        if (count != null && all.length > count) return null;
+        final more =
+            (last != null && current < last) ||
+            (count != null && all.length < count) ||
+            page.more;
+        if (current > 1 || more) {
+          if (rows.isEmpty || !seen.add(jsonEncode(rows))) return null;
+        }
+        if (!more) {
+          // A metadata-free first page cannot prove the retry is complete.
+          if (retry && current == 1 && count == null && last == null)
+            return null;
+          break;
+        }
+        if (current >= 10000 ||
+            (last != null && current >= last) ||
+            count == all.length)
+          return null;
+        body = await read(pageUri(current + 1));
       }
-      if (page.rows == null) {
-        if (expectedPage == null) return first;
-        throw incomplete;
-      }
-      final current = page.number ?? expectedPage ?? 1;
-      if (expectedPage != null && current != expectedPage) throw incomplete;
-      total ??= page.total;
-      last ??= page.last;
-      final rows = page.rows!;
-      all.addAll(rows);
-      final more =
-          (last != null && current < last) ||
-          (total != null && all.length < total) ||
-          page.more;
-      if (expectedPage != null || more) {
-        if (rows.isEmpty || !seen.add(jsonEncode(rows))) throw incomplete;
-      }
-      if (!more) break;
-      if (seen.length >= 10000 || (last != null && current >= last))
-        throw incomplete;
-      expectedPage = current + 1;
-      body = await read(
-        uri.replace(
-          queryParameters: {
-            ...uri.queryParameters,
-            'page': expectedPage.toString(),
-          },
-        ),
-      );
+      return {
+        ...start,
+        if (branchName != null) 'branch_name': branchName,
+        'data': all,
+        if (start['items'] is List) 'items': all,
+        if (start['rows'] is List) 'rows': all,
+        if (start['list'] is List) 'list': all,
+        if (start['variants'] is List) 'variants': all,
+      };
     }
-    return {
-      ...first,
-      if (branchName != null) 'branch_name': branchName,
-      'data': all,
-      if (first['items'] is List) 'items': all,
-      if (first['rows'] is List) 'rows': all,
-      if (first['variants'] is List) 'variants': all,
-    };
+
+    final result = await collect(first);
+    if (result != null) return result;
+    if (uri.path.endsWith('/list')) {
+      query.remove('no_paginate');
+      final paged = await collect(await read(pageUri(1)), retry: true);
+      if (paged != null) return paged;
+    }
+    throw const FormatException('Жагсаалт дутуу ирлээ. Дахин ачаална уу.');
   }
 
   Future<Map<String, dynamic>> post(
@@ -267,40 +291,61 @@ class _ListPage {
     while (value is Map) {
       final source = value;
       final meta = source['meta'];
-      for (final section in [
-        source,
-        meta,
-        source['pagination'],
-        if (meta is Map) meta['pagination'],
+      for (final (section, pagination) in [
+        (source, false),
+        (meta, false),
+        (source['pagination'], true),
+        if (meta is Map) (meta['pagination'], true),
       ]) {
         if (section is! Map) continue;
         if (branch != null) _checkBranch(section, branch);
         int? integer(Object? raw) => int.tryParse('$raw');
-        number ??= integer(
+        final current = integer(
           section['current_page'] ?? section['currentPage'] ?? section['page'],
         );
+        number ??= current;
         last ??= integer(
           section['last_page'] ??
               section['lastPage'] ??
               section['total_pages'] ??
               section['totalPages'] ??
-              section['page_count'],
+              section['page_count'] ??
+              section['pageCount'],
+        );
+        // On invoices a bare "total" can be a monetary amount. Only a
+        // pagination object or a page + page size makes it a row count.
+        final size = integer(
+          section['per_page'] ??
+              section['perPage'] ??
+              section['page_size'] ??
+              section['pageSize'] ??
+              section['limit'],
         );
         total ??= integer(
           section['total_rows'] ??
               section['totalRows'] ??
               section['total_count'] ??
               section['totalCount'] ??
-              section['total'],
+              section['total_items'] ??
+              section['totalItems'] ??
+              section['total_records'] ??
+              section['totalRecords'] ??
+              (pagination || (current != null && (size ?? 0) > 0)
+                  ? section['total']
+                  : null),
         );
         final next =
             section['next_page'] ??
             section['nextPage'] ??
-            section['next_page_url'];
+            section['next_page_url'] ??
+            section['nextPageUrl'];
         more |=
             section['has_more'] == true ||
             section['hasMore'] == true ||
             section['has_next'] == true ||
+            section['hasNext'] == true ||
+            section['has_next_page'] == true ||
+            section['hasNextPage'] == true ||
             (integer(next) ?? 0) > 0 ||
             (next is String && next.contains('page='));
       }

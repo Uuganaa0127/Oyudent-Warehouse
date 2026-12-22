@@ -1,50 +1,51 @@
 dialog.product-utility {
-  color-scheme: dark;
+  color-scheme: light;
   width: min(1000px,96vw);
   height: min(870px,94dvh);
   padding: 0;
-  border: 1px solid #36546c;
+  border: 1px solid #ceddec;
   border-radius: 16px;
-  color: #eef6ff;
-  background: #080e19;
+  color: #10233d;
+  background: #f1f6fc;
   font: 15px/1.45 system-ui, sans-serif;
-  box-shadow: 0 24px 85px #000b,0 0 32px #62ddf914;
+  box-shadow: 0 24px 85px #16456d2b,0 0 32px #006b9d0a;
   overflow: hidden;
 }
-dialog.product-utility::backdrop { background: #020814b8; backdrop-filter: blur(4px) }
+dialog.product-utility[data-tool=export] { width: min(720px,96vw) }
+dialog.product-utility::backdrop { background: #173a5f50; backdrop-filter: blur(4px) }
 .product-utility header {
   height: 52px;
   box-sizing: border-box;
-  border-bottom: 1px solid #273b50;
+  border-bottom: 1px solid #ceddec;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: linear-gradient(105deg,#13273a,#101c2d);
+  background: linear-gradient(105deg,#e4f5ff,#fff);
   padding: 0 12px 0 20px;
 }
-.product-utility strong { display: flex; align-items: center; gap: 11px }
+.product-utility strong { display: flex; align-items: center; gap: 11px; font-size: 17px }
 .product-utility strong::before {
   content: "";
   width: 5px;
   height: 18px;
-  background: #52f2c4;
+  background: linear-gradient(#007767,#006b9d);
   border-radius: 3px;
-  box-shadow: 0 0 12px #52f2c459;
+  box-shadow: 0 0 12px #00776718;
 }
 .product-utility button {
   border: 1px solid transparent;
   background: transparent;
-  color: #b9cfe6;
+  color: #49627b;
   font-size: 23px;
   width: 36px;
   height: 36px;
   cursor: pointer;
   border-radius: 9px;
 }
-.product-utility button:hover { background: #233852; color: #fff }
-.product-utility button:focus-visible { outline: 2px solid #62ddf9 }
-.product-utility p { padding: 24px; color: #b9cfe6 }
-.product-utility iframe { border: 0; width: 100%; height: calc(100% - 52px); background: #080e19 }
+.product-utility button:hover { background: #e0efff; color: #006b9d }
+.product-utility button:focus-visible { outline: 2px solid #006b9d }
+.product-utility p { padding: 24px; color: #49627b }
+.product-utility iframe { border: 0; width: 100%; height: calc(100% - 52px); background: #f1f6fc; vertical-align: top }
 @media(max-width: 540px) {
-  dialog.product-utility { width: 100vw; height: 100dvh; max-width: none; max-height: none; border: none; border-radius: 0 }
+  dialog.product-utility[data-tool] { width: 100vw; height: 100dvh; max-width: none; max-height: none; border: none; border-radius: 0 }
 }

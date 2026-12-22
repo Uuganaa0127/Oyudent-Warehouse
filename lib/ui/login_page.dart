@@ -168,7 +168,7 @@ class _LoginPageState extends State<LoginPage> {
         gradient: RadialGradient(
           center: Alignment(-.65, .15),
           radius: .95,
-          colors: [Color(0xff102c40), canvas],
+          colors: [Color(0xffdef6fc), canvas],
         ),
       ),
       child: CustomPaint(
@@ -182,13 +182,13 @@ class _LoginPageState extends State<LoginPage> {
                 gradient: const LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
-                  colors: [Color(0xff15283b), panelColor, Color(0xff10182c)],
+                  colors: [Color(0xffffffff), panelColor, Color(0xfff8fbff)],
                 ),
-                border: Border.all(color: const Color(0xff33566c)),
+                border: Border.all(color: const Color(0xffbcd2e6)),
                 borderRadius: BorderRadius.circular(20),
                 boxShadow: const [
                   BoxShadow(
-                    color: Color(0x52020610),
+                    color: Color(0x19234571),
                     offset: Offset(0, 16),
                     blurRadius: 46,
                   ),
@@ -398,7 +398,7 @@ class _LoginPageState extends State<LoginPage> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                const _WarehouseBrand(dark: true),
+                                const _WarehouseBrand(),
                                 const SizedBox(height: 24),
                                 Text(
                                   'Агуулахын\nудирдлага',
@@ -480,7 +480,7 @@ class _SignInGrid extends CustomPainter {
       ..shader = const RadialGradient(
         center: Alignment(-.6, .1),
         radius: .95,
-        colors: [Color(0x2d589bc1), Color(0x05589bc1)],
+        colors: [Color(0x20518eb6), Color(0x05589bc1)],
       ).createShader(rect);
     for (double x = 0; x <= size.width; x += 44) {
       c.drawLine(Offset(x, 0), Offset(x, size.height), stroke);
@@ -488,7 +488,7 @@ class _SignInGrid extends CustomPainter {
     for (double y = 0; y <= size.height; y += 44) {
       c.drawLine(Offset(0, y), Offset(size.width, y), stroke);
     }
-    final dot = Paint()..color = const Color(0x3862ddf9);
+    final dot = Paint()..color = const Color(0x52058fa5);
     for (double x = 44; x < size.width; x += 176) {
       for (double y = 44; y < size.height; y += 176) {
         c.drawLine(Offset(x - 3, y), Offset(x + 3, y), dot);

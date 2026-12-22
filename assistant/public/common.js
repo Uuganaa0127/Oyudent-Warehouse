@@ -17,7 +17,7 @@ export async function api(action,params={}){
  const obj=await res.json(); if(!res.ok)throw new Error(obj.error||'Action failed.');return obj
 }
 export function popup(title,body){
- modal.innerHTML='<div class="row between"><h2>'+esc(title)+'</h2><button class="close" aria-label="Close dialog">×</button></div>'+body+'<div id="modalError" role="alert"></div>';
+ modal.innerHTML='<div class="row between"><h2 id="tool-title">'+esc(title)+'</h2><button class="close" aria-label="Хаах">×</button></div>'+body+'<div id="modalError" role="alert"></div>';
  $('.close').onclick=()=>modal.close(); if(!modal.open)modal.showModal()
 }
 // Browser dialogs can be suppressed in cross-origin frames. Preserve any

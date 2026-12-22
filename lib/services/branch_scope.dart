@@ -91,6 +91,7 @@ Future<List<_Row>> _branchDocuments(
   List<_Row> refs, {
   bool outgoing = false,
   bool fillMissing = true,
+  bool comparison = false,
 }) async {
   if (branch.isEmpty) throw const FormatException('Салбар сонгоно уу.');
   final route = outgoing ? '/order/list' : '/in-invoice/list';
@@ -101,10 +102,39 @@ Future<List<_Row>> _branchDocuments(
   final scoped = _atBranch(body, branch, refs: refs);
   final documents = <_Row>[];
   for (final doc in _asMapList(body)) {
-    if (!_matchesBranch(doc, branch, refs: refs, allowUnscoped: scoped))
+    // On incoming transfer receipts the embedded order belongs to the
+    // sending branch. Check receipt ownership independently of that order.
+    if (comparison && !outgoing && _conflictingReceipt(doc)) continue;
+    final owner = comparison && !outgoing && _receiptSourceOrder(doc) != null
+        ? (Map<String, dynamic>.from(doc)..remove('order'))
+        : doc;
+    final explicit = comparison
+        ? _linkedId(
+            outgoing
+                ? [
+                    doc['source_branch_id'],
+                    doc['from_branch_id'],
+                    doc['sourceBranchId'],
+                  ]
+                : [
+                    doc['receiving_branch_id'],
+                    doc['destination_branch_id'],
+                    doc['receivingBranchId'],
+                  ],
+          )
+        : null;
+    if (explicit != null && explicit != branch) continue;
+    if (!_matchesBranch(
+      owner,
+      branch,
+      refs: refs,
+      allowUnscoped: scoped || explicit == branch,
+    ))
       continue;
     final id = _documentId(doc, outgoing: outgoing);
-    final number = _invoiceNumber(doc, header: true);
+    final number = comparison && !outgoing
+        ? _receivingNumber(doc)
+        : _invoiceNumber(doc, header: true);
     documents.add({
       ...doc,
       'branch_id': branch,
@@ -285,6 +315,8 @@ _Row _catalogMetadata(_Row item, String branch, List<_Row> refs) => {
     'refNumber',
     'ref_number',
     'reference',
+    'ref',
+    'productCode',
     'barCode',
     'barcode',
     'product_code',
@@ -336,6 +368,13 @@ _Row _variantMetadata(_Row v) => {
     'name',
     'variant_name',
     'variantName',
+    'code',
+    'variant_code',
+    'variantCode',
+    'refNumber',
+    'ref_number',
+    'reference',
+    'ref',
     'color',
     'colorName',
     'color_name',

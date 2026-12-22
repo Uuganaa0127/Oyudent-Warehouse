@@ -190,14 +190,15 @@ void main() {
             if (path.endsWith('/order/list')) {
               expect(branch, anyOf('A', 'B'));
               data = [
-                {
-                  'id': 'o3',
-                  'branch_id': 'A',
-                  'company_id': 'CO-B',
-                  'status_code': 'ORDER_STATUS_DELIVERED',
-                  'invoice_number': 'ALT-1',
-                  'receiving_invoice_id': 'r3',
-                },
+                if (!report)
+                  {
+                    'id': 'o3',
+                    'branch_id': 'A',
+                    'company_id': 'CO-B',
+                    'status_code': 'ORDER_STATUS_DELIVERED',
+                    'invoice_number': 'ALT-1',
+                    'receiving_invoice_id': 'r3',
+                  },
                 {
                   'id': 'o4',
                   'branch_id': 'A',
