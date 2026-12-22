@@ -2,6 +2,25 @@
 
 A separate browser app for Тойм, Агуулах, Бараа, Орлого, Тооллого, Туслах утга, and Хяналт. Sign in with an existing Oyudent admin account. Both phone and desktop use the same API and branch stock as the POS. An internet connection is required.
 
+## Versions and updates
+
+The sign-in screen and navigation menu show the installed version. Select **Шинэчлэлт шалгах** to see the build number and check for a Windows download. Warehouse also checks once after sign-in. Only the public GitHub release API is queried, without the Oyudent login token or product details. A failed check leaves warehouse operations available.
+
+A published stable release needs the tag `vX.Y.Z` and the uploaded file `Oyudent-Warehouse-X.Y.Z-Windows-x64.exe` in this repository. A commit, a Git tag alone or a draft release does not trigger an update. The download starts only when selected. Save your work, use **Stop and exit**, then open the new EXE. Inbox data stays in `%LOCALAPPDATA%/Oyudent/Warehouse/data`. Keep the old EXE and back up data before changing versions. **Хувилбарын түүх** opens published releases.
+
+### Building a versioned Windows executable
+
+Set `version: X.Y.Z+N` in `pubspec.yaml`. Increase N for every build and X.Y.Z for every new stable release. Each of the four numbers must fit in 16 bits. Flutter, the launcher and Windows file details use the same version. The following example uses Flutter 3.47.2, Go 1.27, Python 3.9+ and go-winres on the build machine. Put the Go bin directory on PATH. Use the official [Windows embeddable Python archive](https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip) as the runtime input. The packaging script verifies its checksum.
+
+    go install github.com/tc-hib/go-winres@v0.3.3
+    flutter pub get
+    flutter test --dart-define=WAREHOUSE_INBOX=true
+    flutter build web --no-web-resources-cdn --dart-define=WAREHOUSE_INBOX=true
+    python3 tools/windows/build.py python-3.14.11-embed-amd64.zip build/Oyudent-Warehouse-1.2.0-Windows-x64.exe
+    python3 tools/windows/check.py build/Oyudent-Warehouse-1.2.0-Windows-x64.exe
+
+The package check compares Windows version resources with the embedded web build and tests the bundled server on loopback. Test the control window on Windows before publishing. No step here publishes files or tags.
+
 ## Run locally
 
 Use Flutter with Dart 3.13.2 or a compatible later 3.x release and Python 3.9+. From this directory, run

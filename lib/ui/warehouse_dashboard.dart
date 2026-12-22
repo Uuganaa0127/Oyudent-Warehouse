@@ -160,8 +160,9 @@ class _WarehouseLayout extends StatelessWidget {
               ),
             ),
             const Divider(height: 1, color: _rule),
+            const _VersionButton(),
             Padding(
-              padding: const EdgeInsets.fromLTRB(18, 14, 8, 14),
+              padding: const EdgeInsets.fromLTRB(18, 4, 8, 14),
               child: Row(
                 children: [
                   CircleAvatar(

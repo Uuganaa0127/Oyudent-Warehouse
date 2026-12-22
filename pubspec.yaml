@@ -1,7 +1,7 @@
 name: oyudent_warehouse
 description: Oyudent warehouse management for desktop and mobile browsers.
 publish_to: none
-version: 1.1.0+2
+version: 1.2.0+3
 environment:
   sdk: ^3.13.2
 dependencies:
@@ -20,4 +20,5 @@ dev_dependencies:
 flutter:
   assets:
     - assets/oyudent-excel.html
+    - pubspec.yaml
   uses-material-design: true

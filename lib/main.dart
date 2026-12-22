@@ -24,6 +24,9 @@ import 'services/camera_scan_stub.dart'
 import 'package:file_picker/file_picker.dart';
 import 'package:http/http.dart' as http;
 
+import 'services/releases.dart';
+import 'services/release_link_stub.dart'
+    if (dart.library.js_interop) 'services/release_link_web.dart';
 import 'services/oyudent_api.dart';
 import 'services/receipt_contract.dart';
 import 'services/receiving_variants.dart';
@@ -31,6 +34,7 @@ import 'services/kimi_pi.dart';
 import 'services/box_recognition.dart';
 import 'services/timed_http.dart';
 part 'models/product.dart';
+part 'ui/app_version.dart';
 part 'ui/shelf_page.dart';
 part 'ui/app_theme.dart';
 part 'ui/design_tokens.dart';

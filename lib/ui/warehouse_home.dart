@@ -49,6 +49,11 @@ class _WarehouseHomeState extends State<WarehouseHome> {
   @override
   void initState() {
     super.initState();
+    if (kIsWeb) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _updates.checkOnce();
+      });
+    }
     load();
   }
 

@@ -1,0 +1,1 @@
+void openReleaseLink(Uri link) {}

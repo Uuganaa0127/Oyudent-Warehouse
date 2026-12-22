@@ -283,6 +283,7 @@ class _LoginPageState extends State<LoginPage> {
                       style: TextStyle(color: muted, fontSize: 11),
                     ),
                   ),
+                  const Center(child: _VersionButton()),
                   if (!OyudentApi.warehouseServer) ...[
                     Center(
                       child: TextButton.icon(
