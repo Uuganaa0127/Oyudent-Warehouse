@@ -264,7 +264,8 @@ class _WarehouseHomeState extends State<WarehouseHome> {
       3,
       2,
     ];
-    final wide = MediaQuery.sizeOf(context).width >= 980;
+    final width = MediaQuery.sizeOf(context).width;
+    final wide = width >= 980;
     return _WarehouseLayout(
       user: widget.userName,
       selected: order.indexOf(tab),
@@ -341,20 +342,33 @@ class _WarehouseHomeState extends State<WarehouseHome> {
             products: groups.expand((g) => g.lines),
             reload: load,
           ),
+        if (tab == 4 || tab == 0 || tab == 3)
+          IconButton(
+            tooltip: 'Шинэчлэх',
+            icon: const Icon(Icons.refresh_rounded),
+            onPressed: busy ? null : load,
+          ),
         if (branches.isNotEmpty)
           Container(
-            width: wide ? 208 : (OyudentApi.inboxEnabled ? 112 : 132),
-            height: 42,
+            width: wide
+                ? 196
+                : (width >= 520
+                      ? 165
+                      : width < 350
+                      ? 98
+                      : 114),
+            height: wide ? 48 : 42,
             margin: const EdgeInsets.symmetric(horizontal: 4),
             padding: EdgeInsets.symmetric(horizontal: wide ? 12 : 7),
             decoration: BoxDecoration(
               color: activeSurface,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xffb6dfcf)),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: green.withValues(alpha: .4)),
             ),
             child: DropdownButtonHideUnderline(
               child: DropdownButton<String>(
                 isExpanded: true,
+                dropdownColor: deepSpaceMid,
                 hint: const Text('Салбар'),
                 borderRadius: BorderRadius.circular(12),
                 icon: const Icon(
@@ -371,7 +385,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
                   for (final b in branches)
                     Row(
                       children: [
-                        if (wide) ...[
+                        if (width >= 520) ...[
                           const Icon(
                             Icons.storefront_outlined,
                             size: 19,
@@ -380,10 +394,26 @@ class _WarehouseHomeState extends State<WarehouseHome> {
                           const SizedBox(width: 8),
                         ],
                         Expanded(
-                          child: Text(
-                            branchName(b),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (wide)
+                                const Text(
+                                  'САЛБАР',
+                                  style: TextStyle(
+                                    color: muted,
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 1.1,
+                                  ),
+                                ),
+                              Text(
+                                branchName(b),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
                           ),
                         ),
                       ],
@@ -410,12 +440,6 @@ class _WarehouseHomeState extends State<WarehouseHome> {
                 },
               ),
             ),
-          ),
-        if (tab == 4 || tab == 0 || tab == 3)
-          IconButton(
-            tooltip: 'Шинэчлэх',
-            icon: const Icon(Icons.refresh_rounded),
-            onPressed: busy ? null : load,
           ),
       ],
       body: page(),

@@ -60,6 +60,7 @@ class _ProductsPageState extends State<ProductsPage> {
       widget.tools ?? (pcAvailable ? ProductTools(widget.branch) : null);
   _Row? settings;
   List<_Row> drafts = [];
+  int approved = 0;
   String? pcError;
   bool loadingPC = false;
   String filter = 'all';
@@ -82,6 +83,7 @@ class _ProductsPageState extends State<ProductsPage> {
       if (!mounted || current != refreshId) return;
       setState(() {
         settings = data['pc'] as _Row;
+        approved = (data['approved'] as num?)?.toInt() ?? 0;
         drafts = _asMapList(data['records']);
         if (drafts.isEmpty && filter == 'draft') filter = 'all';
       });
@@ -186,20 +188,24 @@ class _ProductsPageState extends State<ProductsPage> {
       await _unassigned();
       return;
     }
-    if (tool == 'settings') {
+    if (tool == 'settings' ||
+        (tool == 'search' && settings?['internet'] != true)) {
       final prefs = await showDialog<_Row>(
         context: context,
         barrierDismissible: false,
         builder: (_) => _ProductPreferences(tools: tools!, initial: settings!),
       );
-      if (mounted && prefs != null) setState(() => settings = prefs);
-      return;
+      if (!mounted) return;
+      if (prefs != null) setState(() => settings = prefs);
+      if (tool == 'settings' || prefs?['internet'] != true) return;
     }
     try {
-      final value = await productTool(widget.branch, tool, '{}');
+      final record = await tools!.open(
+        tool,
+        tool == 'search' ? {'query': query} : const {},
+      );
       if (!mounted) return;
-      if (tool == 'brand' && value != null) {
-        final record = jsonDecode(value) as _Row;
+      if ((tool == 'brand' || tool == 'search') && record != null) {
         if (record['id'] is String) {
           await _edit(draftId: record['id']);
           return;
@@ -250,8 +256,6 @@ class _ProductsPageState extends State<ProductsPage> {
           if (settings!['internet'] == true)
             item('brand', Icons.travel_explore, 'Брэндээр импортлох'),
           item('terms', Icons.menu_book_outlined, 'Нэр томьёо'),
-          item('learning', Icons.school_outlined, 'Сургалт ба засвар'),
-          item('export', Icons.ios_share_outlined, 'Файл экспортлох'),
         ],
       ],
     );
@@ -305,7 +309,7 @@ class _ProductsPageState extends State<ProductsPage> {
               fontSize: 13,
               color: filter == value ? green : muted,
             ),
-            backgroundColor: Colors.white,
+            backgroundColor: panelColor,
             selectedColor: activeSurface,
             selected: filter == value,
             onSelected: (_) => setState(() => filter = value),
@@ -318,31 +322,19 @@ class _ProductsPageState extends State<ProductsPage> {
         );
         final actions = Row(
           mainAxisSize: MainAxisSize.min,
-          children: [
-            if (settings != null)
-              IconButton(
-                tooltip: settings!['ai'] == true
-                    ? 'PC AI асаалттай'
-                    : 'AI ба холболт',
-                icon: Icon(
-                  Icons.tune_rounded,
-                  color: settings!['ai'] == true ? green : muted,
-                ),
-                onPressed: () => _extra('settings'),
-              ),
-            create,
-            if (!offline || settings != null) menu(),
-          ],
+          children: [create, if (!offline || settings != null) menu()],
         );
         final searchBox = TextField(
           controller: searchController,
           onChanged: (value) => setState(() => query = value.trim()),
           decoration: InputDecoration(
-            hintText: wide
+            hintText: offline
+                ? 'Ноорог хайх · Нэр, REF, баркод'
+                : wide
                 ? 'Нэр, REF, баркод, лот, нэхэмжлэхийн дугаар…'
                 : 'Нэр, баркод, нэхэмжлэх…',
             filled: true,
-            fillColor: Colors.white,
+            fillColor: inputSurface,
             prefixIcon: const Icon(Icons.search_rounded),
             suffixIcon: query.isNotEmpty
                 ? IconButton(
@@ -384,7 +376,9 @@ class _ProductsPageState extends State<ProductsPage> {
                   children: [
                     Expanded(
                       child: Text(
-                        offline ? '' : widget.warehouse,
+                        offline
+                            ? 'Ноорог · ${drafts.length}'
+                            : widget.warehouse,
                         style: const TextStyle(fontWeight: FontWeight.w700),
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -395,6 +389,12 @@ class _ProductsPageState extends State<ProductsPage> {
                 const SizedBox(height: 8),
                 searchBox,
               ],
+              if (settings != null)
+                _ProductActions(
+                  prefs: settings!,
+                  approved: approved,
+                  onTap: _extra,
+                ),
               if (pcError != null)
                 Row(
                   children: [
@@ -436,15 +436,16 @@ class _ProductsPageState extends State<ProductsPage> {
                 )
               else
                 const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 12),
+                  padding: EdgeInsets.symmetric(vertical: 10),
                   child: Text(
-                    'Нооргийг энэ компьютер дээр хадгална. Нэвтэрсний дараа салбараа сонгож бүртгэнэ.',
-                    style: TextStyle(color: muted),
+                    'Ноорог энэ компьютерт хадгалагдана. Нэвтэрсний дараа салбараа сонгож бүртгэнэ.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: muted, fontSize: 12),
                   ),
                 ),
               Expanded(
                 child: Material(
-                  color: Colors.white,
+                  color: panelColor,
                   shape: _panelShape,
                   clipBehavior: Clip.antiAlias,
                   child: Column(
@@ -452,15 +453,11 @@ class _ProductsPageState extends State<ProductsPage> {
                       if (wide && filtered.isNotEmpty) const _InventoryHeader(),
                       Expanded(
                         child: filtered.isEmpty && local.isEmpty
-                            ? Center(
-                                child: Text(
-                                  query.isNotEmpty
-                                      ? 'Тохирох бараа олдсонгүй.'
-                                      : offline
-                                      ? 'Хадгалсан ноорог алга.'
-                                      : 'Энэ шүүлтэд тохирох бараа алга.',
-                                  style: const TextStyle(color: muted),
-                                ),
+                            ? _ProductEmpty(
+                                query: query,
+                                offline: offline,
+                                allowWeb: settings?['internet'] == true,
+                                onSearch: () => _extra('search'),
                               )
                             : ListView.separated(
                                 key: ValueKey((widget.branch, filter, query)),
@@ -475,10 +472,18 @@ class _ProductsPageState extends State<ProductsPage> {
                                         Icons.edit_note_rounded,
                                         color: green,
                                       ),
-                                      title: Text(r['title'] ?? ''),
+                                      title: Text(
+                                        r['title'] ?? '',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
                                       subtitle: Text(
                                         _joinFields([
-                                          'Ноорог',
+                                          if (r['approved'] != null)
+                                            'Сургалтад баталсан'
+                                          else
+                                            'Ноорог',
                                           r['brand'],
                                           r['ref'],
                                           r['barcode'],
@@ -599,6 +604,25 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
   @override
   void initState() {
     super.initState();
+    // A review covers the exact text staff read. Moving the caret doesn't
+    // change a review, but typing or accepting a new translation does.
+    for (final field in [
+      name,
+      code,
+      mongolianName,
+      description,
+      english,
+      source,
+      packaging,
+      dimensions,
+    ]) {
+      var before = field.text;
+      field.addListener(() {
+        if (before == field.text) return;
+        before = field.text;
+        if (approveTranslation) _update(() => approveTranslation = false);
+      });
+    }
     name.text = widget.seedName ?? '';
     code.text = widget.seedReference ?? '';
     if (offline) {
@@ -675,7 +699,9 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
         name.text = data['name'] ?? '';
         mongolianName.text = data['mnName'] ?? '';
         code.text = data['code'] ?? '';
-        description.text = data['description'] ?? '';
+        final copy = ProductDescriptions.read(data);
+        description.text = copy.mn;
+        english.text = copy.en;
         categoryCode = data['categoryCode'];
         supplierCode = data['supplierCode'];
         variants.removeLast().dispose();
@@ -775,6 +801,7 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
     dimensions.text = text(draft['dimensions']);
     packaging.text = text(draft['packaging']);
     productURL = text(draft['url']);
+    approveTranslation = !widget.unassigned && draft['approved'] != null;
     categoryCode = choice(
       categories,
       draft['categoryCode'] ?? draft['category'],
@@ -1218,6 +1245,12 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
       );
       return;
     }
+    if (approveTranslation &&
+        !addVariantToExisting &&
+        _trainingError() != null) {
+      _notice(context, _trainingError()!, failed: true);
+      return;
+    }
     setState(() {
       saving = true;
       error = null;
@@ -1245,10 +1278,10 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
           'name': name.text.trim(),
           'mnName': mongolianName.text.trim(),
           'code': code.text.trim(),
-          'description': [
-            description.text.trim(),
-            english.text.trim(),
-          ].where((s) => s.isNotEmpty).toSet().join('\n\n'),
+          ...ProductDescriptions(
+            mn: description.text.trim(),
+            en: english.text.trim(),
+          ).fields(original),
           'categoryCode': categoryCode,
           'supplierCode': supplierCode,
           if (original == null) 'countryCode': '',
@@ -1325,25 +1358,40 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
           return;
         }
       }
-      var archived = true;
-      if (widget.pcDraft != null && widget.tools != null) {
-        try {
-          await (widget.unassigned ? const ProductTools('') : widget.tools!)
-              .call('markRegistered', {
-                'id': widget.pcDraft!['id'],
-                'revision': widget.pcDraft!['revision'],
-                'productId': productId,
-              });
-        } catch (_) {
-          archived = false;
+      String? localWarning;
+      if (widget.tools != null) {
+        if (approveTranslation && !addVariantToExisting) {
+          try {
+            await _storeProduct(productId: productId);
+          } catch (_) {
+            localWarning = 'Бараа бүртгэгдсэн. Сургалтын жишээ хадгалагдсангүй. Давтан бүртгэх хэрэггүй.';
+          }
+        }
+        // An approved branch draft is linked to the live product in the same
+        // local transaction. An offline original belongs to a separate folder.
+        if (widget.pcDraft != null &&
+            (widget.unassigned ||
+                !approveTranslation ||
+                addVariantToExisting ||
+                localWarning != null)) {
+          try {
+            await (widget.unassigned ? const ProductTools('') : widget.tools!)
+                .call('markRegistered', {
+                  'id': widget.pcDraft!['id'],
+                  'revision': widget.pcDraft!['revision'],
+                  'productId': productId,
+                });
+          } catch (_) {
+            localWarning = 'Бараа бүртгэгдсэн. Ноорог хаагдсангүй. Давтан бүртгэх хэрэггүй.';
+          }
         }
       }
       widget.onCreated?.call(productId);
       if (mounted) {
         _notice(
           context,
-          archived ? 'Бараа, хувилбарууд хадгалагдлаа.' : 'Бараа хадгалагдсан. Ноорог хаагдсангүй. Давтан бүртгэхээс сэргийлнэ үү.',
-          failed: !archived,
+          localWarning ?? 'Бараа, хувилбарууд хадгалагдлаа.',
+          failed: localWarning != null,
         );
         Navigator.pop(context, true);
       }
@@ -1370,7 +1418,7 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
       widget.editId == null ? 'Бараа, хувилбар нэмэх' : 'Бараа, хувилбар засах',
     ),
     content: SizedBox(
-      width: 720,
+      width: 780,
       child: loading
           ? const SizedBox(
               height: 180,
@@ -1379,7 +1427,8 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
           : Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (pcBusy) const LinearProgressIndicator(),
+                if (pcBusy && ModalRoute.isCurrentOf(context) != false)
+                  const LinearProgressIndicator(),
                 if (pcMessage != null)
                   Text(
                     pcMessage!,
@@ -1493,17 +1542,21 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
                                 ),
                               const SizedBox(height: 10),
                             ],
-                            TextField(
-                              controller: name,
-                              decoration: const InputDecoration(
-                                labelText: 'Барааны нэр *',
-                              ),
-                            ),
-                            TextField(
-                              controller: mongolianName,
-                              decoration: const InputDecoration(
-                                labelText: 'Монгол нэр',
-                              ),
+                            _ProductFields(
+                              children: [
+                                TextField(
+                                  controller: name,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Барааны нэр *',
+                                  ),
+                                ),
+                                TextField(
+                                  controller: mongolianName,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Монгол нэр',
+                                  ),
+                                ),
+                              ],
                             ),
                             TextField(
                               controller: code,
@@ -1511,13 +1564,7 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
                                 labelText: 'Лавлах дугаар (заавал биш)',
                               ),
                             ),
-                            TextField(
-                              controller: description,
-                              maxLines: 2,
-                              decoration: const InputDecoration(
-                                labelText: 'Тайлбар',
-                              ),
-                            ),
+                            _descriptions(),
                             Align(
                               alignment: Alignment.centerLeft,
                               child: OutlinedButton.icon(
@@ -1550,17 +1597,21 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
                                   ),
                                 ),
                               ),
-                            _picker(
-                              'Ангилал',
-                              categories,
-                              categoryCode,
-                              (v) => setState(() => categoryCode = v),
-                            ),
-                            _picker(
-                              'Үйлдвэрлэгч',
-                              suppliers,
-                              supplierCode,
-                              (v) => setState(() => supplierCode = v),
+                            _ProductFields(
+                              children: [
+                                _picker(
+                                  'Ангилал',
+                                  categories,
+                                  categoryCode,
+                                  (v) => setState(() => categoryCode = v),
+                                ),
+                                _picker(
+                                  'Үйлдвэрлэгч',
+                                  suppliers,
+                                  supplierCode,
+                                  (v) => setState(() => supplierCode = v),
+                                ),
+                              ],
                             ),
                           ],
                           if (addVariantToExisting &&

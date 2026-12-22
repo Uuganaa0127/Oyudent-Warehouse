@@ -1,4 +1,4 @@
-import { api, busy, esc, modal, notice, openFolder, popup } from './common.js';
+import { $, api, busy, esc, modal, notice, popup } from './common.js';
 
 const groupName=s=>String(s||'').trim().normalize('NFC').replace(/\s+/g,' ');
 const key=s=>groupName(s).toLowerCase();
@@ -37,31 +37,70 @@ async function reveal(r){
  }
 }
 
+// This action always uses approved records in the active local workspace.
+// The separate brand and draft filters apply only to product folders.
+export function trainingFiles({approved,train,eval:holdout},folder){
+ const total=Number(approved)||0;
+ return `<section class="dataset" aria-labelledby="dataset-title">
+   <h3 id="dataset-title">AI сургалтын өгөгдөл <span>JSONL</span></h3>
+   <p>${total?`Баталсан ${total} бараа · Сургалт ${Number(train)||0} · Шалгалт ${Number(holdout)||0}`:
+     'Барааны эх бичвэр, хоёр хэлний тайлбарыг шалгаад «AI сургалтад батлах» сонголтыг идэвхжүүлж хадгална уу.'}</p>
+   <div class="row">
+     <button id="dataset-export" type="button" class="primary" ${total?'':'disabled'}>Сургалтын файл экспортлох</button>
+     <button id="dataset-open" type="button">Хавтас нээх</button>
+   </div>
+   <div id="dataset-status" role="status"></div>
+   <details><summary>Файлууд ба хадгалах байршил</summary>
+     <p>Бүх баталсан барааг энэ компьютер дээр хадгална. Экспорт хийхэд тухайн файлууд шинэчлэгдэнэ.</p>
+     <ul><li><code>Approved-training.jsonl</code> · Бүх жишээ</li>
+       <li><code>Unsloth-train.jsonl</code> · Сургалт</li>
+       <li><code>Unsloth-eval.jsonl</code> · Шалгалт</li>
+       <li><code>Approved.csv</code> · <code>Approved.json</code> · Барааны бүртгэл</li></ul>
+     ${folder?'<code class="dataset-path">'+esc(folder)+'</code>':''}
+   </details>
+ </section>`;
+}
+
+export function bindTrainingFiles(){
+ const save=$('#dataset-export'),open=$('#dataset-open'),out=$('#dataset-status');
+ let pending=false;
+ async function run(action){
+   if(pending||!out.isConnected||(action==='export'&&save.disabled))return;
+   pending=true;
+   const enabled=!save.disabled;
+   save.disabled=open.disabled=true;
+   out.textContent=action==='export'?'Файлуудыг шинэчилж байна…':'Хавтас нээж байна…';
+   try{
+     await api(action);
+     out.textContent=action==='export'?'JSONL, CSV, JSON файлуудыг шинэчиллээ. Хавтас нээж шалгана уу.':'';
+   }catch(e){out.textContent=e.message}
+   finally{save.disabled=!enabled;open.disabled=false;pending=false}
+ }
+ save.onclick=()=>run('export');
+ open.onclick=()=>run('folder');
+}
+
 export function showExport(data){
  const records=data.records||[];
  const known=new Map();
  for(const r of records)known.set(key(r.brand),groupName(r.brand));
  const brands=[...known.values()].sort((a,b)=>a.localeCompare(b));
  const labels=brands.map((s,i)=>`<option value="${i}">${esc(s?key(s)==='unbranded'?s+' (brand)':s:'Unbranded')}</option>`).join('');
- popup('Export product folders',`
+ popup('Файл экспортлох',`
+ ${trainingFiles({...data.stats,approved:records.filter(r=>r.approved).length},data.folder)}
+ <h3>Барааны файл</h3>
  <div class="ex-panel">
-   <p>Save a new folder with one section per brand. Each product gets its photos, English and Mongolian text files, and metadata.</p>
-   <label>Brand<select data-ex-brand><option value="all">All brands</option>${labels}</select></label>
-   <label class="check"><input type="checkbox" data-ex-drafts>Include unapproved drafts</label>
+   <p>Брэнд тус бүрээр шинэ хавтас үүсгэж зураг, монгол болон англи тайлбар, барааны мэдээллийг хадгална.</p>
+   <label>Брэнд<select data-ex-brand><option value="all">Бүх брэнд</option>${labels}</select></label>
+   <label class="check"><input type="checkbox" data-ex-drafts>Батлаагүй нооргийг оруулах</label>
    <div class="ex-count" role="status"><strong></strong><small></small></div>
    <div class="ex-location">
-    <div>${icon}<span><b>Destination</b><small data-ex-path>Choose where to save the new folder.</small></span></div>
-    <button type="button" data-ex-pick>Choose folder</button>
+    <div>${icon}<span><b>Хадгалах байршил</b><small data-ex-path>Шинэ хавтас үүсгэх байршлыг сонгоно уу.</small></span></div>
+    <button type="button" data-ex-pick>Хавтас сонгох</button>
    </div>
-   <label class="check"><input type="checkbox" data-ex-auto>Open folder after export</label>
-   <button type="button" class="primary" data-ex-run disabled>Export product folders</button>
+   <label class="check"><input type="checkbox" data-ex-auto>Экспортын дараа хавтас нээх</label>
+   <button type="button" class="primary" data-ex-run disabled>Барааны файл экспортлох</button>
    <div data-ex-output role="status" hidden></div>
-   <details>
-    <summary>Existing CSV and JSON exports</summary>
-    <p>Refresh the approved catalogue and training files in the original data folder. The filters above apply only to the new product folders.</p>
-    <div class="row"><button type="button" data-ex-refresh>Refresh files</button><button type="button" data-ex-data>Open data folder</button></div>
-    <small role="status" data-ex-note></small>
-   </details>
  </div>`);
  const root=modal.querySelector('.ex-panel');
  const field=name=>root.querySelector('[data-ex-'+name+']');
@@ -76,10 +115,10 @@ export function showExport(data){
    const eligible=records.filter(r=>(selected===null||key(r.brand)===key(selected))&&(r.approved||drafts.checked));
    const images=eligible.reduce((n,r)=>n+(r.photos?.length||0),0);
    const pending=eligible.filter(r=>!r.approved).length;
-   root.querySelector('.ex-count strong').textContent=count(eligible.length,'product')+' · '+count(images,'photo');
+   root.querySelector('.ex-count strong').textContent=eligible.length+' бараа · '+images+' зураг';
    root.querySelector('.ex-count small').textContent=eligible.length?
-     (pending?count(pending,'draft')+' included. Check these before sharing.':'Approved products only. Existing files stay unchanged.'):
-     (drafts.checked?'No saved products match this brand.':'No approved products match. Choose another brand or include drafts.');
+     (pending?pending+' ноорог сонгогдсон. Хуваалцахын өмнө шалгана уу.':'Зөвхөн баталсан барааг оруулна.'):
+     (drafts.checked?'Энэ брэндийн бараа олдсонгүй.':'Баталсан бараа алга. Өөр брэнд сонгох эсвэл ноорог оруулна уу.');
    root.querySelector('.ex-count').classList.toggle('ex-pending',!!pending);
    run.disabled=locked||!choice||!eligible.length;
    pick.disabled=locked;brand.disabled=locked;drafts.disabled=locked;auto.disabled=locked;
@@ -94,7 +133,7 @@ export function showExport(data){
      choice=result;field('path').textContent=result.path;displayLatest();
    });
    locked=false;update();
-   if(choice)pick.textContent='Change folder';
+   if(choice)pick.textContent='Хавтас солих';
  };
  run.onclick=async()=>{
    if(locked||!active()||!choice||run.disabled)return;
@@ -109,10 +148,6 @@ export function showExport(data){
    });
    locked=false;update();
  };
- field('data').onclick=openFolder;
- field('refresh').onclick=e=>busy(e.currentTarget,'Refreshing…',async()=>{
-   await api('export');
-   field('note').textContent='Approved CSV, JSON and training files refreshed.';
- });
+ bindTrainingFiles();
  update();displayLatest();
 }

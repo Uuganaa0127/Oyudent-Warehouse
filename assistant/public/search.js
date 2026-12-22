@@ -65,27 +65,24 @@ export async function findProducts(chosen,initial={}){
   const {api,esc,modal,popup,resultLink}=await import('./common.js');
   const {googleURL,insideBrowser,pickSource,safeURL}=await import('./source.js');
   if(typeof initial==='string')initial={query:initial};
-  popup('Find a product',
-    '<div class="ps-panel"><p>Use the product name, a reference number or a public product link. A brand is optional.</p>'+
-    '<form id="psForm"><label>Product or HTTPS link<input name="query" maxlength="2048" placeholder="Disposable microbrush or 一次性涂药棒"></label>'+
-    '<div class="ps-filters"><label>Brand (optional)<input name="brand" maxlength="50" placeholder="Any manufacturer"></label>'+
-    '<label>Reference / model<input name="ref" maxlength="50" placeholder="REF or model number"></label>'+
-    '<label>Size or dimensions<input name="size" maxlength="40" placeholder="90 × 260 mm"></label>'+
-    '<label>Packaging<input name="packaging" maxlength="40" placeholder="100 pcs / box"></label>'+
-    '<label>Search language<select name="language"><option value="auto">Automatic</option><option value="zh">Chinese · 中文</option><option value="en">English</option></select></label>'+
-    '<button type="button" data-ps-demo>Try a Chinese example</button></div>'+
+  popup('Вэбээс бараа хайх',
+    '<div class="ps-panel"><p>Барааны нэр, REF эсвэл нийлүүлэгчийн HTTPS холбоосоор хайна. Хайлтын үгсийг доор шалгана уу.</p>'+
+    '<form id="psForm"><label>Бараа эсвэл холбоос<input name="query" maxlength="2048" placeholder="Disposable microbrush"></label>'+
+    '<div class="ps-filters"><label>Брэнд<input name="brand" maxlength="50" placeholder="Заавал биш"></label>'+
+    '<label>REF / Загвар<input name="ref" maxlength="50" placeholder="REF"></label>'+
+    '<label>Хэмжээ<input name="size" maxlength="40" placeholder="90 × 260 mm"></label>'+
+    '<label>Савлагаа<input name="packaging" maxlength="40" placeholder="100 ш / хайрцаг"></label>'+
+    '<label>Хайлтын хэл<select name="language"><option value="auto">Автомат</option><option value="zh">Хятад · 中文</option><option value="en">Англи · English</option></select></label></div>'+
     '<div class="ps-preview" hidden><small></small><b></b></div>'+
-    '<div class="ps-actions"><button type="submit" class="primary">Search Google</button><button type="button" data-ps-quick>Quick results</button></div></form>'+
-    '<div class="ps-links"></div><div class="ps-status" role="status"></div>'+
-    '<div class="ps-assist" hidden><button type="button" data-ps-retry class="primary">Search Google</button>'+
-    '<span>or</span><input type="url" data-ps-link aria-label="Paste a supplier product link" maxlength="2048" autocomplete="off" placeholder="Paste supplier link">'+
-    '<button type="button" data-ps-use>Use link</button></div><div class="ps-items"></div></div>');
+    '<div class="ps-actions"><button type="submit" class="primary">Вэбээс хайх</button><button type="button" data-ps-quick>Google ↗</button></div></form>'+
+    '<div class="ps-status" role="status"></div>'+
+    '<div class="ps-assist" hidden><input type="url" data-ps-link aria-label="Нийлүүлэгчийн холбоос" maxlength="2048" autocomplete="off" placeholder="Нийлүүлэгчийн холбоос">'+
+    '<button type="button" data-ps-use>Холбоосоор авах</button></div><div class="ps-items"></div><div class="ps-links"></div></div>');
   const panel=modal.querySelector('.ps-panel'),form=panel.querySelector('form'),fields=form.elements;
   const submit=panel.querySelector('button[type=submit]'),links=panel.querySelector('.ps-links'),preview=panel.querySelector('.ps-preview');
   const results=panel.querySelector('.ps-items'),status=panel.querySelector('.ps-status'),filters=panel.querySelector('.ps-filters');
   const quick=panel.querySelector('[data-ps-quick]');
   const assist=panel.querySelector('.ps-assist'),supplier=panel.querySelector('[data-ps-link]');
-  const retry=panel.querySelector('[data-ps-retry]');
   const owns=()=>modal.open&&panel.isConnected;
   const values=()=>Object.fromEntries(new FormData(form));
   let request=0;
@@ -96,15 +93,14 @@ export async function findProducts(chosen,initial={}){
     const x=values(),direct=/^[a-z][\w+.-]*:\/\//i.test(x.query.trim());
     const term=!!(x.query.trim()||x.ref.trim()),{phrase,chinese}=buildPhrase(x);
     filters.hidden=direct;preview.hidden=direct||!term;links.hidden=preview.hidden;
-    submit.textContent=direct?'Use product link':'Search Google';submit.disabled=!term;
-    quick.textContent=direct?'Open in browser':'Quick results';quick.disabled=!term;
+    submit.textContent=direct?'Холбоосоор авах':'Вэбээс хайх';submit.disabled=!term;
+    quick.textContent=direct?'Хөтөч дээр нээх ↗':'Google ↗';quick.disabled=!term;
     status.textContent='';results.replaceChildren();links.replaceChildren();
     if(preview.hidden)return;
-    preview.querySelector('small').textContent=chinese?'Chinese query · edit any field to refine':'Search query';
+    preview.querySelector('small').textContent=chinese?'Хятад хэлээр хайх үгс':'Хайх үгс';
     preview.querySelector('b').textContent=phrase;
     const q=encodeURIComponent(phrase);
-    links.innerHTML='<small>'+(insideBrowser()?'Choose a supplier in Google, then select Use this page. Highlight a description first to import just that text.':'Google opens in a new tab. Paste the supplier URL into the product field above.')+'</small>'+
-      '<span>Other options</span>'+resultLink(googleURL(phrase),'External Google')+resultLink(googleURL(phrase,true),'Google Images')+
+    links.innerHTML='<span>Бусад хайлт</span>'+resultLink(googleURL(phrase,true),'Google Images')+
       resultLink('https://www.bing.com/search?q='+q,'Bing')+(chinese?resultLink('https://www.baidu.com/s?wd='+q,'Baidu'):'');
   }
   form.addEventListener('input',change);
@@ -113,27 +109,27 @@ export async function findProducts(chosen,initial={}){
     const x=values(),id=++request;
     try{
       const url=filters.hidden?x.query.trim():googleURL(buildPhrase(x).phrase);
-      status.textContent=insideBrowser()?'Choose the product in the browser window.':'Paste the supplier URL in the product field above.';
+      status.textContent='Хөтөч дээр бараагаа сонгоод нийлүүлэгчийн холбоосыг хуулж оруулна уу.';
+      assist.hidden=filters.hidden;
       const page=await pickSource(url);
       if(owns()&&id===request){
-        if(page)chosen(page.url,page.title,page);
+        if(page)chosen(page.url,page.title,page,values());
         else if(insideBrowser())status.textContent='';
-        else if(!assist.hidden){status.textContent='Paste the supplier link below, then choose Use link.';supplier.focus()}
+        else if(!assist.hidden)supplier.focus();
       }
     }catch(e){if(owns()&&id===request)status.textContent=e.message}
   }
   form.onsubmit=e=>{
     e.preventDefault();
-    if(!submit.disabled)return filters.hidden?resultsHere():browse();
+    if(!submit.disabled)return resultsHere();
   };
-  quick.onclick=()=>filters.hidden?browse():resultsHere();
-  retry.onclick=()=>browse();
+  quick.onclick=browse;
   function useLink(){
     let url;
     try{url=safeURL(supplier.value.trim())}
     catch(err){status.textContent=err.message;supplier.focus();return}
     request++;
-    chosen(url,'');
+    chosen(url,'',undefined,values());
   }
   panel.querySelector('[data-ps-use]').onclick=useLink;
   supplier.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();useLink()}};
@@ -141,26 +137,26 @@ export async function findProducts(chosen,initial={}){
     const id=++request;
     quick.disabled=submit.disabled=true;
     assist.hidden=true;
-    status.textContent=filters.hidden?'Checking the link…':'Searching product pages…';
+    status.textContent=filters.hidden?'Холбоос шалгаж байна…':'Барааны мэдээлэл хайж байна…';
     results.replaceChildren();
     try{
       const response=await api('productSearch',values());
       if(!owns()||id!==request)return;
-      if(response.direct){chosen(response.direct,'');return}
+      if(response.direct){chosen(response.direct,'',undefined,values());return}
       status.textContent=response.warning||'';
       if(!response.items?.length){
         status.textContent=/html\.duckduckgo\.com.*HTTP 202/i.test(response.warning||'')?
-          'Quick results are unavailable. Your search terms are ready for Google.':response.warning||'No matching results. Try Google or paste a supplier link.';
+          'Хайлтын үр дүнг ачаалж чадсангүй. Google ашиглах эсвэл холбоос оруулна уу.':response.warning||'Бараа олдсонгүй. Google ашиглах эсвэл холбоос оруулна уу.';
         assist.hidden=false;
         return;
       }
       results.innerHTML=response.items.map((item,i)=>
         '<div class="ps-result"><div><strong>'+esc(item.title)+'</strong><br>'+resultLink(item.url)+
         (item.matched.length?'<small>Title mentions '+esc(item.matched.join(' · '))+'</small>':'')+
-        '</div><button type="button" data-ps-pick="'+i+'">Review</button></div>').join('');
+        '</div><button type="button" data-ps-pick="'+i+'">Шалгах</button></div>').join('');
       results.querySelectorAll('button').forEach(button=>button.onclick=()=>{
         const row=response.items[Number(button.dataset.psPick)];
-        if(owns()&&id===request)chosen(row.url,row.title);
+        if(owns()&&id===request)chosen(row.url,row.title,undefined,values());
       });
     }catch(err){if(owns()&&id===request){status.textContent=err.message;assist.hidden=filters.hidden}}
     finally{if(owns()&&id===request)quick.disabled=submit.disabled=false}
@@ -171,6 +167,5 @@ export async function findProducts(chosen,initial={}){
     fields.language.value=['zh','en'].includes(x.language)?x.language:'auto';
     change();fields.query.focus();
   }
-  panel.querySelector('[data-ps-demo]').onclick=()=>fill({query:'Self-seal sterilization pouches',size:'90 × 260 mm',packaging:'200 pcs / box',language:'zh'});
   fill(initial);modal.scrollTop=0;
 }

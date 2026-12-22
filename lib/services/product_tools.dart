@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import 'pc_stub.dart' if (dart.library.js_interop) 'pc_web.dart';
+
 /// Local loopback only. Warehouse auth headers never go to the model service.
 class ProductTools {
   const ProductTools(this.branch);
@@ -17,6 +19,14 @@ class ProductTools {
     'application/json',
     utf8.encode(jsonEncode({...fields, 'action': action})),
   );
+  Future<Map<String, dynamic>?> open(
+    String tool, [
+    Map<String, dynamic> payload = const {},
+  ]) async {
+    final result = await productTool(branch, tool, jsonEncode(payload));
+    return result == null ? null : jsonDecode(result) as Map<String, dynamic>;
+  }
+
   Future<String> upload(String filename, Uint8List bytes) async {
     final type = switch (filename.toLowerCase().split('.').last) {
       'png' => 'image/png',

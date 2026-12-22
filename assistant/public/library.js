@@ -1,4 +1,4 @@
-import {$,api,ask,esc,notice,popup,modal,getForm} from './common.js';
+import {$,api,ask,esc,popup,modal,getForm} from './common.js';
 import {qualityChecks} from './quality.js';
 const clean=s=>String(s??'').normalize('NFKC').trim().toLowerCase();
 const hasPhoto=item=>!!item.photos?.length;
@@ -30,24 +30,24 @@ export function openDraft(records,selected){
  return [...rows.slice(i+1),...rows.slice(0,Math.max(0,i))].find(r=>!r.approved&&r.id!==selected?.id);
 }
 export async function glossary(){
- popup('Dental glossary','<p>Loading your terms…</p>');
+ popup('Нэр томьёо','<p>Ачаалж байна…</p>');
  const busyState=$('#modal p');
  let terms;
  try{terms=await api('terms')}catch(e){if(busyState.isConnected)busyState.textContent=e.message;return}
  if(!busyState.isConnected||!modal.open)return;
  function show(message=''){
-   popup('Dental glossary',`<p>These English phrases guide new Mongolian drafts and brand imports. Approved descriptions stay unchanged.</p>
+   popup('Нэр томьёо',`<p>Шинээр орчуулах болон брэндээр импортлох үед эдгээр нэр томьёог ашиглана. Баталсан тайлбар өөрчлөгдөхгүй.</p>
    <form id="termForm" class="stack">
      <div class="grid"><label>English<input name="en" maxlength="80" placeholder="glass mixing tray" required></label><label>Монгол<input name="mn" maxlength="120" placeholder="шилэн хавтан" required></label></div>
-     <div class="row between"><span id="termMsg" role="status">${esc(message)}</span><div class="row"><button type="button" id="termReset" hidden>Cancel edit</button><button class="primary">Save term</button></div></div>
+     <div class="row between"><span id="termMsg" role="status">${esc(message)}</span><div class="row"><button type="button" id="termReset" hidden>Болих</button><button class="primary">Хадгалах</button></div></div>
    </form><div id="termRows"></div>`);
    const f=$('#termForm'),box=$('#termRows');
    let previous='';
-   box.innerHTML=terms.map((term,i)=>`<div class="termRow"><span>${esc(term.en)}</span><span lang="mn">${esc(term.mn)}</span><button data-edit="${i}" aria-label="Edit ${esc(term.en)}">${icon('pencil',15)}</button><button data-remove="${i}" aria-label="Remove ${esc(term.en)}">${icon('x',15)}</button></div>`).join('')||'<p>No custom terms yet.</p>';
+   box.innerHTML=terms.map((term,i)=>`<div class="termRow"><span>${esc(term.en)}</span><span lang="mn">${esc(term.mn)}</span><button data-edit="${i}" aria-label="${esc(term.en)} засах">Засах</button><button data-remove="${i}" aria-label="${esc(term.en)} устгах">Устгах</button></div>`).join('')||'<p>Нэмсэн нэр томьёо алга.</p>';
    const change=async(action,body)=>{
      if(f.dataset.pending)return;f.dataset.pending='1';
      const error=$('#modalError');error.textContent='';
-     try{terms=await api(action,body);if(f.isConnected&&modal.open)show(action==='saveTerm'?'Term saved.':'Term removed.')}
+     try{terms=await api(action,body);if(f.isConnected&&modal.open)show(action==='saveTerm'?'Хадгаллаа.':'Устгалаа.')}
      catch(e){error.textContent=e.message}
      finally{delete f.dataset.pending}
    };
@@ -57,11 +57,11 @@ export async function glossary(){
      if(f.dataset.pending)return;
      const t=terms[Number(btn.dataset.edit)];previous=t.en;
      f.elements.en.value=t.en;f.elements.mn.value=t.mn;
-     $('#termReset').hidden=false;$('#termMsg').textContent='Editing term';f.elements.mn.focus();
+     $('#termReset').hidden=false;$('#termMsg').textContent='Засаж байна';f.elements.mn.focus();
    });
    box.querySelectorAll('[data-remove]').forEach(btn=>btn.onclick=async()=>{
      const t=terms[Number(btn.dataset.remove)];
-     if(await ask('Remove “'+t.en+'” from your glossary?'))change('removeTerm',{en:t.en});
+     if(await ask('«'+t.en+'» нэр томьёог устгах уу?'))change('removeTerm',{en:t.en});
    });
  }
  show();

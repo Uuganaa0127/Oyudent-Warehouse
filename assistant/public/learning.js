@@ -1,6 +1,7 @@
 import {$,api,ask,esc,modal,popup,openFolder} from './common.js';
+import {bindTrainingFiles,trainingFiles} from './exporter.js';
 
-const titles={train:'Training',history:'Corrections',compare:'Accuracy',versions:'Models',transfer:'Transfer'};
+const titles={train:'Сургалт',history:'Засварууд',compare:'Нарийвчлал',versions:'Загварууд',transfer:'Шилжүүлэх'};
 const fields={en:'English',mn:'Монгол тайлбар',mnName:'Монгол нэр',title:'Product',source:'Source facts',ref:'Reference',packURL:'Packaging source',dimensions:'Dimensions',packaging:'Packaging',barcode:'Barcode',brand:'Brand',category:'Category'};
 const when=iso=>iso?new Date(iso).toLocaleString('en-GB',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}):'';
 const disabled=value=>value?' disabled':'';
@@ -297,8 +298,8 @@ export function transferPanel(s,t={photos:true}){
    <p>Install Unsloth on the receiving PC. In Models, select Prepare base if needed, then Load model. An 8B adapter requires the same trainable Qwen3 8B base.</p>
  </div>${action('tab:versions','Open Models')}</div>`}`;
 }
-export async function showLearning({refresh,modelHelp,pc}){
- popup('Learning dashboard','<div class="lr"><p>Reading approved examples and model history…</p></div>');
+export async function showLearning({refresh,modelHelp,pc,folder}){
+ popup('AI сургалт ба засвар','<div class="lr"><p>Сургалтын өгөгдлийг уншиж байна…</p></div>');
  const root=$('.lr');
  const owns=()=>modal.open&&root.isConnected;
  let s,tab='train',query='',dataset,choice,working=false;
@@ -311,9 +312,11 @@ export async function showLearning({refresh,modelHelp,pc}){
    const localOnly=s.pc?.ai===false;
    const available=k=>(!localOnly||['history','transfer'].includes(k))&&(k!=='transfer'||s.transfer===true);
    if(!available(tab))tab='history';
-   root.innerHTML=`${localOnly?note('PC AI is off. You can review corrections, reuse approved wording and transfer saved data.'):translatorBar(s)}<div class="lr-metrics">${metric('Approved',s.approved)}${metric('Saved edits',s.count)}${metric('Training examples',s.train)}${metric('Held out',s.eval)}</div>
+   root.innerHTML=`${localOnly?note('AI унтраалттай. Засварын түүх үзэх, сургалтын файл экспортлох, өгөгдөл шилжүүлэх боломжтой.'):translatorBar(s)}<div class="lr-metrics">${metric('Баталсан',s.approved)}${metric('Засвар',s.count)}${metric('Сургалт',s.train)}${metric('Шалгалт',s.eval)}</div>
+   ${trainingFiles(s,folder)}
    <nav>${Object.entries(titles).filter(([k])=>available(k)).map(([k,v])=>action('tab:'+k,v,false,tab===k?'current':'')).join('')}</nav>
    <div class="lr-content">${tab==='train'?trainPanel(s,choice):tab==='history'?historyPanel(s,query):tab==='compare'?comparePanel(s,dataset):tab==='transfer'&&s.transfer===true?transferPanel(s,transfer):versionPanel(s)}</div>`;
+   bindTrainingFiles();
    if($('#lrPhotos'))$('#lrPhotos').onchange=e=>{transfer.photos=e.target.checked};
    if($('#lrTrusted'))$('#lrTrusted').onchange=e=>{root.querySelector('[data-lrn="transferIn"]').disabled=working||running(s)||!e.target.checked};
    if($('#lrSize'))$('#lrSize').onchange=e=>{choice=e.target.value;render();$('#lrSize').focus({preventScroll:true})};

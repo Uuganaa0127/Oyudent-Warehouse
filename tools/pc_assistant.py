@@ -144,11 +144,14 @@ class ProductWorkspace:
                            for r in state["records"] if not r.get("example") and not r.get("warehouseProductId")]
                 for item in records:
                     item["codes"] = [v.get("barCode","") for v in item.pop("variants",[])]
-                return {"pc":state["pc"],"records":records,"pdf":state.get("pdfAvailable",False)}
+                return {"pc":state["pc"],"records":records,"pdf":state.get("pdfAvailable",False),
+                        "approved":sum(1 for record in state["records"] if record.get("approved") and not record.get("example"))}
             if action == "draft":
                 return self.draft(request.get("id",""))
-            if action not in ("save","approve","translate","readLabel","labelFields","quality","pcSettings","markRegistered"):
+            if action not in ("save","approve","approveRegistered","translate","readLabel","labelFields","quality","pcSettings","markRegistered"):
                 raise ValueError("Invalid product action")
+            if action == "approveRegistered" and not branch:
+                raise ValueError("A registered product requires a branch.")
             return self._request("/api",request)
 
     def draft(self, key):
@@ -165,7 +168,7 @@ class ProductWorkspace:
                 raise ValueError()
         # Export product fields only. The receiving ledger and authentication
         # state are never part of a draft.
-        values = {k:record[k] for k in ("id", "revision", "source", "url", "title", "ref", "brand", "category", "mnName",
+        values = {k:record[k] for k in ("id", "revision", "approved", "source", "url", "title", "ref", "brand", "category", "mnName",
                   "categoryCode", "supplierCode", "mn", "en", "barcode", "variants", "dimensions", "packaging") if k in record}
         values["images"] = {}
         photos = [p.get("file","") for p in record.get("photos",[])]

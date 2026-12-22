@@ -332,7 +332,12 @@ class _CostBannerState extends State<_CostBanner> {
       return Container(
         padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
         decoration: BoxDecoration(
-          color: _railColor,
+          gradient: const LinearGradient(
+            colors: [Color(0xff10363d), Color(0xff13243a), Color(0xff1c2240)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          border: Border.all(color: const Color(0xff28616b)),
           borderRadius: BorderRadius.circular(14),
         ),
         child: Row(
@@ -343,29 +348,24 @@ class _CostBannerState extends State<_CostBanner> {
                 children: [
                   Text(
                     v?.label ?? 'Нийт өртөг',
-                    style: const TextStyle(
-                      color: Color(0xffafe4d8),
-                      fontSize: 12,
-                    ),
+                    style: const TextStyle(color: green, fontSize: 12),
                   ),
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
                       v?.value ?? 'Тооцоолж байна…',
                       style: const TextStyle(
-                        color: Colors.white,
+                        color: ink,
                         fontWeight: FontWeight.w700,
-                        fontSize: 21,
+                        fontSize: 22,
+                        fontFeatures: [ui.FontFeature.tabularFigures()],
                       ),
                     ),
                   ),
                   if (v != null && v.missing > 0)
                     Text(
                       '${v.missing} мөрийн өртөг дутуу',
-                      style: const TextStyle(
-                        color: Color(0xffffdc90),
-                        fontSize: 12,
-                      ),
+                      style: const TextStyle(color: warningInk, fontSize: 12),
                     ),
                 ],
               ),
@@ -373,8 +373,9 @@ class _CostBannerState extends State<_CostBanner> {
             TextButton.icon(
               onPressed: widget.onInvoices,
               style: TextButton.styleFrom(
-                foregroundColor: Colors.white,
-                backgroundColor: Colors.white12,
+                foregroundColor: aquaGlow,
+                backgroundColor: inputSurface,
+                side: const BorderSide(color: lineColor),
               ),
               icon: const Icon(Icons.receipt_long_outlined, size: 18),
               label: const Text('Нэхэмжлэх'),

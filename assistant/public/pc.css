@@ -3,49 +3,12 @@ body[data-internet=off] :is([data-online],#brandBar,#chinese,#research,#photoLoa
  #googlePhotos,.ps-web-tools,#read,#packSearch,#sourceLink,#packLink,#startURL,a[href^="https:" i],
  [data-lrn^="prepare:"]){display:none!important}
 body[data-ai=off] :is([data-ai-only],#model,#fresh){display:none!important}
-.warehouse header>.wrap{gap:10px;padding-block:12px}
-.warehouse .pc-header-tools{gap:3px}
-.warehouse .pc-header-tools button:enabled:hover{background:var(--soft)}
-.warehouse #new{background:var(--brand);color:#fff}
-.warehouse .blank{padding:clamp(20px,6vh,54px) 18px}
-.warehouse .blank .row{justify-content:center}
-.warehouse .blank p{max-width:46ch;margin:5px auto;font-size:14px}
-.warehouse .blank .startBox{width:50px;height:50px}
-.warehouse #overview:has(#startLocalNew) .under{display:none}
 .warehouse .row>*{min-width:0}
 .warehouse dialog{overflow-wrap:anywhere}
-.warehouse :focus-visible{outline:3px solid #238473;outline-offset:2px}
-@media(max-width:930px){
- .warehouse header>.wrap{padding-block:9px;gap:6px}
- .warehouse .pc-header-tools{width:100%;row-gap:5px}
- .warehouse .pc-header-tools button{padding:8px}
- .warehouse .tools #model{white-space:normal;overflow-wrap:anywhere}
-}
-@media(max-width:740px){
- .warehouse button{white-space:normal;overflow-wrap:anywhere}
- .warehouse #editor footer .check{min-width:min(240px,100%)}
- .warehouse .inputRow{flex-wrap:wrap}
- .warehouse .top{padding:15px 0}
- .warehouse .top>.row,.warehouse .editTop>.row{gap:6px}
- .warehouse .photoBlock button{white-space:normal}
- .warehouse .editor .three{grid-template-columns:minmax(0,1fr)}
- .warehouse .editor label,.warehouse .editor .grid>*{min-width:0}
- .warehouse dialog{padding:16px}
- .warehouse .layoutSwitch{max-width:100%}
- .warehouse .listView .productTile{grid-template-columns:44px minmax(0,1fr) 74px;padding-inline:6px}
- .warehouse .listView .cardBody{padding-inline:7px}
- .warehouse .listView .tileRef,.warehouse .listView .tileBrand{max-width:100%}
- .warehouse .listView .tileState{text-align:right}
-}
-@media(max-width:500px){
- .warehouse .pc-header-tools{gap:0}
- .warehouse .pc-header-tools button{padding-inline:7px}
- .warehouse .pc-header-tools svg{display:none}
- .warehouse .shelfTools .query{min-width:0}
- .warehouse .shelfTools select{min-width:0}
- #filters button{overflow-wrap:anywhere}
-}
-#pcInstaller{border:1px solid #c4dfd8;background:#f1f9f7}
+.warehouse :focus-visible{outline:2px solid var(--link);outline-offset:2px}
+#brandBar:empty{display:none}
+#brandBar:not(:empty){margin:clamp(8px,2vw,20px);padding:0}
+#pcInstaller{border:1px solid var(--line);background:var(--tint)}
 #pcInstaller>label:not(.check){display:block;margin-top:10px}
 #pcInstaller small{display:block;margin-top:7px;color:var(--muted)}
 #pcInstaller .check{align-items:flex-start;margin:14px 0;line-height:1.45;font-size:14px}
@@ -55,10 +18,3 @@ body[data-ai=off] :is([data-ai-only],#model,#fresh){display:none!important}
 
 .pc-confirm p{white-space:pre-wrap;margin:0 0 18px}
 .pc-confirm .row{justify-content:flex-end}
-[data-label-photo] img{object-fit:contain}
-
-@media(max-width:420px){
-  #filters{grid-template-columns:repeat(6,minmax(0,1fr))}
-  #filters button{grid-column:span 2}
-  #filters button:nth-child(n+4){grid-column:span 3}
-}

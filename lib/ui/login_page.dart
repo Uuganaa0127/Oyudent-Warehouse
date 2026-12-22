@@ -165,153 +165,187 @@ class _LoginPageState extends State<LoginPage> {
   Widget build(BuildContext context) => Scaffold(
     body: DecoratedBox(
       decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [deepSpace, deepSpaceMid, Color(0xFFF2F0F8)],
+        gradient: RadialGradient(
+          center: Alignment(-.65, .15),
+          radius: .95,
+          colors: [Color(0xff102c40), canvas],
         ),
       ),
-      child: LayoutBuilder(
-        builder: (context, bounds) {
-          final wide = bounds.maxWidth >= 820;
-          final form = Container(
-            padding: EdgeInsets.all(wide ? 36 : 24),
-            color: Colors.white,
-            child: AutofillGroup(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (!wide) ...[
-                    const _WarehouseBrand(),
-                    const SizedBox(height: 30),
-                  ],
-                  Text(
-                    'Агуулахад нэвтрэх',
-                    style: TextStyle(
-                      fontSize: 26,
-                      letterSpacing: -1.3,
-                      fontWeight: FontWeight.w700,
-                      color: ink,
-                    ),
+      child: CustomPaint(
+        painter: const _SignInGrid(),
+        child: LayoutBuilder(
+          builder: (context, bounds) {
+            final wide = bounds.maxWidth >= 760 && bounds.maxHeight >= 515;
+            final form = Container(
+              padding: EdgeInsets.all(bounds.maxWidth >= 1040 ? 34 : 22),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xff15283b), panelColor, Color(0xff10182c)],
+                ),
+                border: Border.all(color: const Color(0xff33566c)),
+                borderRadius: BorderRadius.circular(20),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x52020610),
+                    offset: Offset(0, 16),
+                    blurRadius: 46,
                   ),
-                  const SizedBox(height: 22),
-                  const _FieldLabel('Цахим шуудан эсвэл нэвтрэх нэр'),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: usernameController,
-                    autofillHints: const [AutofillHints.username],
-                    textInputAction: TextInputAction.next,
-
-                    decoration: InputDecoration(
-                      hintText: 'name@company.com',
-                      prefixIcon: Icon(Icons.person_outline, size: 19),
-                    ),
-                  ),
-                  const SizedBox(height: 19),
-                  const _FieldLabel('Нууц үг'),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: passwordController,
-                    autofillHints: const [AutofillHints.password],
-                    obscureText: !showPassword,
-                    onSubmitted: (_) => _login(),
-                    decoration: InputDecoration(
-                      hintText: 'Нууц үгээ оруулна уу',
-                      prefixIcon: const Icon(Icons.lock_outline, size: 19),
-                      suffixIcon: IconButton(
-                        onPressed: () =>
-                            setState(() => showPassword = !showPassword),
-                        icon: Icon(
-                          showPassword
-                              ? Icons.visibility_off_outlined
-                              : Icons.visibility_outlined,
-                          size: 19,
-                        ),
+                ],
+              ),
+              child: AutofillGroup(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (!wide) ...[
+                      const _WarehouseBrand(),
+                      const SizedBox(height: 30),
+                    ],
+                    const Text(
+                      'Агуулахад нэвтрэх',
+                      style: TextStyle(
+                        fontSize: 26,
+                        letterSpacing: -.5,
+                        fontWeight: FontWeight.w700,
+                        color: ink,
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 26),
-                  if (loginError != null) ...[
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(11),
-                      decoration: BoxDecoration(
-                        color: errorSurface,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        loginError!,
-                        style: const TextStyle(color: errorInk, fontSize: 12),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  SizedBox(
-                    width: double.infinity,
-                    height: 49,
-                    child: FilledButton(
-                      onPressed: loginBusy ? null : _login,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: green,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      child: loginBusy
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: deepSpace,
-                              ),
-                            )
-                          : const Text(
-                              'Нэвтрэх',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  const Center(
-                    child: Text(
+                    const SizedBox(height: 6),
+                    const Text(
                       'admin.oyudent.com бүртгэлээрээ нэвтэрнэ үү',
-                      style: TextStyle(color: muted, fontSize: 11),
+                      style: TextStyle(color: muted, fontSize: 13),
                     ),
-                  ),
-                  if (pcAvailable)
-                    Center(
-                      child: TextButton.icon(
-                        onPressed: loginBusy
-                            ? null
-                            : () => Navigator.push<void>(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => const _OfflineProducts(),
+                    const SizedBox(height: 24),
+                    const _FieldLabel('Цахим шуудан эсвэл нэвтрэх нэр'),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: usernameController,
+                      autofillHints: const [AutofillHints.username],
+                      textInputAction: TextInputAction.next,
+
+                      decoration: InputDecoration(
+                        hintText: 'name@company.com',
+                        prefixIcon: Icon(Icons.person_outline, size: 19),
+                      ),
+                    ),
+                    const SizedBox(height: 19),
+                    const _FieldLabel('Нууц үг'),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: passwordController,
+                      autofillHints: const [AutofillHints.password],
+                      obscureText: !showPassword,
+                      onSubmitted: (_) => _login(),
+                      decoration: InputDecoration(
+                        hintText: 'Нууц үгээ оруулна уу',
+                        prefixIcon: const Icon(Icons.lock_outline, size: 19),
+                        suffixIcon: IconButton(
+                          onPressed: () =>
+                              setState(() => showPassword = !showPassword),
+                          icon: Icon(
+                            showPassword
+                                ? Icons.visibility_off_outlined
+                                : Icons.visibility_outlined,
+                            size: 19,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 26),
+                    if (loginError != null) ...[
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(11),
+                        decoration: BoxDecoration(
+                          color: errorSurface,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          loginError!,
+                          style: const TextStyle(color: errorInk, fontSize: 12),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    SizedBox(
+                      width: double.infinity,
+                      height: 49,
+                      child: FilledButton(
+                        onPressed: loginBusy ? null : _login,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: green,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: loginBusy
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: deepSpace,
+                                ),
+                              )
+                            : const Text(
+                                'Нэвтрэх',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
-                        icon: const Icon(Icons.offline_bolt_outlined, size: 18),
-                        label: const Text('Бараа · Офлайн ажиллах'),
                       ),
                     ),
-                  const Center(child: _VersionButton()),
-                  if (!OyudentApi.warehouseServer) ...[
+                    if (pcAvailable) ...[
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 47,
+                        child: OutlinedButton.icon(
+                          onPressed: loginBusy
+                              ? null
+                              : () => Navigator.push<void>(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => const _OfflineProducts(),
+                                  ),
+                                ),
+                          icon: const Icon(
+                            Icons.offline_bolt_outlined,
+                            size: 18,
+                          ),
+                          label: const Text('Бараа · Офлайн ажиллах'),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    const Divider(),
                     Center(
-                      child: TextButton.icon(
-                        onPressed: checking || loginBusy
-                            ? null
-                            : _checkConnection,
-                        icon: Icon(
-                          checking ? Icons.sync : Icons.network_check,
-                          size: 17,
-                        ),
-                        label: Text(
-                          checking ? 'Шалгаж байна…' : 'Холболт шалгах',
-                        ),
+                      child: Wrap(
+                        alignment: WrapAlignment.center,
+                        children: [
+                          const _VersionButton(),
+                          if (!OyudentApi.warehouseServer) ...[
+                            TextButton.icon(
+                              style: TextButton.styleFrom(
+                                foregroundColor: muted,
+                                textStyle: const TextStyle(fontSize: 12),
+                              ),
+                              onPressed: checking || loginBusy
+                                  ? null
+                                  : _checkConnection,
+                              icon: Icon(
+                                checking ? Icons.sync : Icons.network_check,
+                                size: 17,
+                              ),
+                              label: Text(
+                                checking ? 'Шалгаж байна…' : 'Холболт шалгах',
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
                     if (connection != null)
@@ -326,77 +360,143 @@ class _LoginPageState extends State<LoginPage> {
                         ),
                       ),
                   ],
-                ],
+                ),
               ),
-            ),
-          );
+            );
 
-          final fields = Center(
-            child: SingleChildScrollView(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 470),
-                child: form,
+            final fields = Center(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.symmetric(
+                  horizontal: wide ? 0 : 14,
+                  vertical: 14,
+                ),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 490),
+                  child: form,
+                ),
               ),
-            ),
-          );
-          return ColoredBox(
-            color: Colors.white,
-            child: SafeArea(
-              child: Row(
-                children: [
-                  if (wide)
-                    Expanded(
-                      child: Container(
-                        margin: const EdgeInsets.all(18),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(24),
-                          gradient: const LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [_railColor, Color(0xff086552)],
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Padding(
-                              padding: EdgeInsets.all(32),
-                              child: _WarehouseBrand(dark: true),
-                            ),
-                            const Expanded(
-                              child: Center(
-                                child: AspectRatio(
-                                  aspectRatio: 1.25,
-                                  child: CustomPaint(
-                                    painter: _WarehouseIllustration(),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            if (bounds.maxHeight > 480)
-                              const Padding(
-                                padding: EdgeInsets.fromLTRB(36, 16, 36, 36),
-                                child: Text(
-                                  'Агуулахын удирдлага',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 32,
-                                    letterSpacing: -1,
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
+            );
+            return SafeArea(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: 1220,
+                    maxHeight: 870,
+                  ),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: wide
+                          ? (bounds.maxWidth >= 1040 ? 40 : 20)
+                          : 0,
                     ),
-                  Expanded(child: fields),
-                ],
+                    child: Row(
+                      children: [
+                        if (wide) ...[
+                          Expanded(
+                            flex: 10,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                const _WarehouseBrand(dark: true),
+                                const SizedBox(height: 24),
+                                Text(
+                                  'Агуулахын\nудирдлага',
+                                  style: TextStyle(
+                                    color: ink,
+                                    fontSize: bounds.maxWidth >= 1040 ? 52 : 37,
+                                    letterSpacing: -1.1,
+                                    height: 1.1,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 20),
+                                const Row(
+                                  children: [
+                                    SizedBox(
+                                      width: 38,
+                                      child: Divider(
+                                        color: green,
+                                        thickness: 3,
+                                      ),
+                                    ),
+                                    SizedBox(width: 5),
+                                    SizedBox(
+                                      width: 10,
+                                      child: Divider(
+                                        color: aquaGlow,
+                                        thickness: 3,
+                                      ),
+                                    ),
+                                    SizedBox(width: 5),
+                                    SizedBox(
+                                      width: 6,
+                                      child: Divider(
+                                        color: violet,
+                                        thickness: 3,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const Flexible(
+                                  child: AspectRatio(
+                                    aspectRatio: 1.25,
+                                    child: CustomPaint(
+                                      painter: _WarehouseIllustration(),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          SizedBox(width: bounds.maxWidth >= 1040 ? 62 : 20),
+                        ],
+                        Expanded(
+                          flex: wide && bounds.maxWidth < 1040 ? 13 : 10,
+                          child: fields,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     ),
   );
+}
+
+// Subtle drafting grid. Draw only the decoration, leaving the login and
+// warehouse controls as native, keyboard-accessible Flutter widgets.
+class _SignInGrid extends CustomPainter {
+  const _SignInGrid();
+  @override
+  void paint(Canvas c, Size size) {
+    final rect = Offset.zero & size;
+    final stroke = Paint()
+      ..strokeWidth = 0.8
+      ..shader = const RadialGradient(
+        center: Alignment(-.6, .1),
+        radius: .95,
+        colors: [Color(0x2d589bc1), Color(0x05589bc1)],
+      ).createShader(rect);
+    for (double x = 0; x <= size.width; x += 44) {
+      c.drawLine(Offset(x, 0), Offset(x, size.height), stroke);
+    }
+    for (double y = 0; y <= size.height; y += 44) {
+      c.drawLine(Offset(0, y), Offset(size.width, y), stroke);
+    }
+    final dot = Paint()..color = const Color(0x3862ddf9);
+    for (double x = 44; x < size.width; x += 176) {
+      for (double y = 44; y < size.height; y += 176) {
+        c.drawLine(Offset(x - 3, y), Offset(x + 3, y), dot);
+        c.drawLine(Offset(x, y - 3), Offset(x, y + 3), dot);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SignInGrid oldDelegate) => false;
 }

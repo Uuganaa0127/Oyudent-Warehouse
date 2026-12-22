@@ -335,7 +335,7 @@ export function makeWarehouse(dir,call,deps={}){
       return learning();
     }
     if(action==='githubOut'&&sync.status().enabled)throw Error('Use Sync now while automatic sync is on.');
-    if(sync.status().running&&['approve','save','saveTerm','removeTerm'].includes(action))throw Error('Sync in progress. Retry saving in a moment.');
+    if(sync.status().running&&['approve','approveRegistered','save','saveTerm','removeTerm'].includes(action))throw Error('Sync in progress. Retry saving in a moment.');
     if(action==='searchProvider')return searchService.status();
     if(action==='configureSearch')return searchService.configure(x.key);
     if(action==='prepareBase'){requireIdle();cache.start(x);return learning()}
@@ -419,18 +419,26 @@ export function makeWarehouse(dir,call,deps={}){
       return {exact:!!m.exact,matched:m.matched}
     }
     if(action==='export'){exp();if(exportWarning)throw new Error(exportWarning);return {ok:true}}
-    if(action!=='save'&&action!=='approve')throw new Error('Unknown action.');
+    const linked=action==='approveRegistered';
+    if(!linked&&action!=='save'&&action!=='approve')throw new Error('Unknown action.');
+    if(linked&&(typeof x.productId!=='string'||!x.productId.trim()||x.productId.length>128))
+      throw new Error('Бүртгэсэн барааны дугаар дутуу байна.');
     if(registration.writing())throw Error('Warehouse is saving. Wait for it to finish.');
-    const item=fields(x), approve=action==='approve';
+    const item=fields(x), approve=linked||action==='approve';
     if(approve && (x.confirmed!==true || !item.source || !item.mnName || !/[А-Яа-яЁёӨөҮү]/.test(item.mn)||!/[a-z]/i.test(item.en)))
       throw new Error('Check the source, Mongolian name and both descriptions before approval.');
     const id=db.update(d=>{
-      const old=x.id?d.records.find(o=>o.id===x.id):null;
+      // The live API has already confirmed registration. Save a reviewed
+      // translation locally without exposing a second pending draft.
+      const registered=linked?d.records.find(o=>o.warehouseProductId===x.productId):null;
+      if(registered&&x.id&&registered.id!==x.id)throw Error('Бараа сургалтын санд бүртгэлтэй байна.');
+      const old=x.id?d.records.find(o=>o.id===x.id):registered;
       if(x.id&&(!old||old.warehouseProductId||old.revision!==x.revision))throw new Error('A newer copy exists. Reload before you edit.');
       const key=s=>s.toLowerCase().replaceAll(/\s+/g,'');
-      if(item.ref && d.records.some(r=>r.id!==x.id&&key(r.brand)===key(item.brand)&&key(r.ref)===key(item.ref)))
+      if(item.ref && d.records.some(r=>r.id!==old?.id&&key(r.brand)===key(item.brand)&&key(r.ref)===key(item.ref)))
         throw new Error('A record already has this manufacturer and reference. Open it to edit.');
       const record={...item,id:old?.id||randomUUID(),revision:(old?.revision||0)+1,updated:now(),approved:approve?now():null};
+      if(linked)record.warehouseProductId=x.productId;
       if(old?.variants&&x.variants===undefined)throw Error('Reopen the product in Бараа before editing its variants.');
       if(old?.example)record.example=true;
       if(old?.importNote)record.importNote=old.importNote;
@@ -438,7 +446,7 @@ export function makeWarehouse(dir,call,deps={}){
       if(scan?.note&&scan.url===item.url)record.importNote=scan.note;
       if(old?.pendingPhotos?.length&&old.url===item.url)record.pendingPhotos=old.pendingPhotos;
       const history=old?.photos||[];
-      const ids=x.photoFiles??history.map(p=>p.file);
+      const ids=registered&&!x.photoFiles?.length?history.map(p=>p.file):x.photoFiles??history.map(p=>p.file);
       if(!Array.isArray(ids)||ids.length>10)throw new Error('Choose up to ten photos.');
       if(ids.length)record.photos=[...new Set(ids)].map(file=>{
         const p=history.find(s=>s.file===file)||pendingPhotos.get(file);

@@ -1,21 +1,53 @@
 part of '../main.dart';
 
-const _accent = Color(0xff00785f);
-const _softGreen = Color(0xffe1f6ee);
-const _navy = Color(0xff162739);
-const _subtle = Color(0xff526277);
-const _rule = Color(0xffe0e6ec);
-const _railColor = Color(0xff103936);
+const _accent = green;
+const _softGreen = activeSurface;
+const _navy = ink;
+const _subtle = muted;
+const _rule = lineColor;
+const _railColor = Color(0xff0d2b36);
 const _panelShape = RoundedRectangleBorder(
-  borderRadius: BorderRadius.all(Radius.circular(16)),
-  side: BorderSide(color: Color(0xffdfe7e7)),
+  borderRadius: BorderRadius.all(Radius.circular(12)),
+  side: BorderSide(color: lineColor),
 );
 const _heading = TextStyle(
-  fontSize: 25,
+  fontSize: 24,
   fontWeight: FontWeight.w700,
   color: ink,
-  letterSpacing: -.65,
+  letterSpacing: -.5,
 );
+
+// A low-contrast coordinate grid stays behind the navigation and cards.
+class _WorkspaceGrid extends CustomPainter {
+  const _WorkspaceGrid();
+  @override
+  void paint(Canvas layer, Size size) {
+    final bounds = Offset.zero & size;
+    final tint = Paint()
+      ..shader = ui.Gradient.radial(
+        Offset(size.width * .68, 0),
+        math.max(size.width * .66, 480),
+        const [Color(0x1350cede), Colors.transparent],
+      );
+    layer.drawRect(bounds, tint);
+    final grid = Paint()
+      ..shader = ui.Gradient.linear(Offset.zero, const Offset(0, 490), const [
+        Color(0x0f76cfe7),
+        Colors.transparent,
+      ])
+      ..strokeWidth = 1;
+    final end = math.min(size.height, 490.0);
+    for (double x = 16.5; x < size.width; x += 36) {
+      layer.drawLine(Offset(x, 0), Offset(x, end), grid);
+    }
+    for (double y = 12.5; y < end; y += 36) {
+      layer.drawLine(Offset(0, y), Offset(size.width, y), grid);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_WorkspaceGrid oldDelegate) => false;
+}
 
 class _WarehouseBrand extends StatelessWidget {
   const _WarehouseBrand({this.dark = false});
@@ -25,29 +57,50 @@ class _WarehouseBrand extends StatelessWidget {
     mainAxisSize: MainAxisSize.min,
     children: [
       Container(
-        padding: const EdgeInsets.all(8),
+        width: 42,
+        height: 42,
         decoration: BoxDecoration(
-          color: dark ? const Color(0xffa3ebc5) : _accent,
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [green, aquaGlow],
+          ),
+          boxShadow: const [
+            BoxShadow(color: Color(0x3054e7db), blurRadius: 18),
+          ],
           borderRadius: BorderRadius.circular(11),
         ),
-        child: Icon(
-          Icons.layers_rounded,
-          size: 23,
-          color: dark ? _railColor : Colors.white,
-        ),
+        child: const Icon(Icons.layers_rounded, size: 27, color: deepSpace),
       ),
-      const SizedBox(width: 10),
+      const SizedBox(width: 12),
       Flexible(
         child: FittedBox(
           fit: BoxFit.scaleDown,
-          child: Text(
-            'Oyudent',
-            style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -.8,
-              color: dark ? Colors.white : ink,
-            ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Oyudent',
+                style: TextStyle(
+                  fontSize: 23,
+                  height: 1.1,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -.8,
+                  color: ink,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'WAREHOUSE',
+                style: TextStyle(
+                  fontSize: 9.5,
+                  height: 1.1,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 2.15,
+                  color: dark ? aquaGlow : muted,
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -94,16 +147,17 @@ class _WarehouseLayout extends StatelessWidget {
   Widget navigation(BuildContext context, {bool drawer = false}) {
     return SafeArea(
       child: Material(
-        color: Colors.white,
+        color: panelColor,
         child: Column(
           children: [
             const Padding(
-              padding: EdgeInsets.fromLTRB(23, 24, 16, 12),
+              padding: EdgeInsets.fromLTRB(22, 22, 16, 18),
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: _WarehouseBrand(),
+                child: _WarehouseBrand(dark: true),
               ),
             ),
+            const Divider(height: 1, color: lineColor),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -118,7 +172,7 @@ class _WarehouseLayout extends StatelessWidget {
                             fontWeight: FontWeight.w600,
                             fontSize: 11,
                             letterSpacing: 1.1,
-                            color: Color(0xff71808e),
+                            color: muted,
                           ),
                         ),
                       ),
@@ -126,15 +180,20 @@ class _WarehouseLayout extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(vertical: 2),
                       child: ListTile(
                         minTileHeight: 46,
-                        minLeadingWidth: 20,
+                        minLeadingWidth: 22,
                         horizontalTitleGap: 12,
                         selected: i == selected,
-                        selectedTileColor: _softGreen,
-                        selectedColor: _accent,
-                        iconColor: _subtle,
-                        textColor: _subtle,
+                        selectedTileColor: activeSurface,
+                        selectedColor: green,
+                        iconColor: muted,
+                        textColor: ink,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(9),
+                          side: BorderSide(
+                            color: i == selected
+                                ? green.withValues(alpha: .30)
+                                : Colors.transparent,
+                          ),
                         ),
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: 14,
@@ -149,6 +208,22 @@ class _WarehouseLayout extends StatelessWidget {
                                 : FontWeight.w500,
                           ),
                         ),
+                        trailing: i == selected
+                            ? Container(
+                                width: 4,
+                                height: 18,
+                                decoration: BoxDecoration(
+                                  color: green,
+                                  borderRadius: BorderRadius.circular(2),
+                                  boxShadow: const [
+                                    BoxShadow(
+                                      color: Color(0x8062fbd1),
+                                      blurRadius: 8,
+                                    ),
+                                  ],
+                                ),
+                              )
+                            : null,
                         onTap: () {
                           if (drawer) Navigator.pop(context);
                           onSelect(i);
@@ -214,19 +289,34 @@ class _WarehouseLayout extends StatelessWidget {
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 980;
     final narrow = MediaQuery.sizeOf(context).width < 700;
-    final compactNav = MediaQuery.sizeOf(context).width < 480;
+    final compactNav = MediaQuery.sizeOf(context).width < 560;
     final visibleEntries = compactNav ? entries.take(5) : entries;
-    final compare = TextButton.icon(
-      key: const ValueKey('compare-branches'),
-      icon: const Icon(Icons.compare_arrows_rounded, size: 21),
-      label: const Text('Салбар харьцуулах'),
-      style: TextButton.styleFrom(
-        foregroundColor: _accent,
-        backgroundColor: _softGreen,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
-      ),
-      onPressed: onCompare,
-    );
+    final compare = narrow
+        ? IconButton(
+            key: const ValueKey('compare-branches'),
+            icon: const Icon(
+              Icons.compare_arrows_rounded,
+              color: aquaGlow,
+              size: 22,
+            ),
+            tooltip: 'Салбар харьцуулах',
+            onPressed: onCompare,
+          )
+        : TextButton.icon(
+            key: const ValueKey('compare-branches'),
+            icon: const Icon(Icons.compare_arrows_rounded, size: 21),
+            label: const Text('Салбар харьцуулах'),
+            style: TextButton.styleFrom(
+              foregroundColor: aquaGlow,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              side: const BorderSide(color: lineColor),
+              backgroundColor: inputSurface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+            onPressed: onCompare,
+          );
     final title = switch (entries[selected].title) {
       'Тойм' => 'Үлдэгдлийн тойм',
       'Агуулах' => 'Агуулах ба тавиур',
@@ -235,7 +325,7 @@ class _WarehouseLayout extends StatelessWidget {
       _ => entries[selected].title,
     };
     return Scaffold(
-      backgroundColor: const Color(0xfff5f7fa),
+      backgroundColor: canvas,
       drawer: wide
           ? null
           : Drawer(
@@ -249,44 +339,69 @@ class _WarehouseLayout extends StatelessWidget {
               const VerticalDivider(width: 1, color: _rule),
             ],
             Expanded(
-              child: Column(
-                children: [
-                  Container(
-                    height: wide ? 80 : 60,
-                    padding: EdgeInsets.symmetric(horizontal: wide ? 28 : 5),
-                    child: Row(
-                      children: [
-                        if (!wide)
-                          Builder(
-                            builder: (ctx) => IconButton(
-                              tooltip: 'Цэс',
-                              onPressed: () => Scaffold.of(ctx).openDrawer(),
-                              icon: const Icon(Icons.menu_rounded),
-                            ),
-                          ),
-                        Expanded(
-                          child: Text(
-                            wide ? title : entries[selected].title,
-                            style: _heading.copyWith(fontSize: wide ? 26 : 17),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+              child: CustomPaint(
+                painter: const _WorkspaceGrid(),
+                child: Column(
+                  children: [
+                    Container(
+                      height: wide ? 82 : 62,
+                      padding: EdgeInsets.symmetric(horizontal: wide ? 24 : 4),
+                      child: IconButtonTheme(
+                        data: IconButtonThemeData(
+                          style: IconButton.styleFrom(
+                            visualDensity: compactNav
+                                ? VisualDensity.compact
+                                : VisualDensity.standard,
                           ),
                         ),
-                        if (!narrow && onCompare != null) ...[
-                          compare,
-                          const SizedBox(width: 14),
-                        ],
-                        ...actions,
-                      ],
+                        child: Row(
+                          children: [
+                            if (!wide)
+                              Builder(
+                                builder: (ctx) => IconButton(
+                                  tooltip: 'Цэс',
+                                  onPressed: () =>
+                                      Scaffold.of(ctx).openDrawer(),
+                                  icon: const Icon(Icons.menu_rounded),
+                                ),
+                              ),
+                            if (wide) ...[
+                              Container(
+                                width: 4,
+                                height: 25,
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [aquaGlow, green],
+                                  ),
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                            ],
+                            Expanded(
+                              child: Text(
+                                wide ? title : entries[selected].title,
+                                style: _heading.copyWith(
+                                  fontSize: wide ? 24 : 17,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (onCompare != null) ...[
+                              compare,
+                              if (!narrow) const SizedBox(width: 8),
+                            ],
+                            ...actions,
+                          ],
+                        ),
+                      ),
                     ),
-                  ),
-                  if (narrow && onCompare != null)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                      child: SizedBox(width: double.infinity, child: compare),
-                    ),
-                  Expanded(child: body),
-                ],
+                    Expanded(child: body),
+                  ],
+                ),
               ),
             ),
           ],
@@ -305,22 +420,30 @@ class _WarehouseLayout extends StatelessWidget {
                     onSelect(index);
                   }
                 },
-                backgroundColor: Colors.white,
-                indicatorColor: _softGreen,
-                labelTextStyle: const WidgetStatePropertyAll(
-                  TextStyle(fontSize: 11),
-                ),
+                backgroundColor: panelColor,
+                indicatorColor: activeSurface,
+                surfaceTintColor: Colors.transparent,
+                labelTextStyle: WidgetStateProperty.resolveWith((states) {
+                  final current = states.contains(WidgetState.selected);
+                  return TextStyle(
+                    fontSize: 11,
+                    color: current ? green : muted,
+                    fontWeight: current ? FontWeight.w700 : FontWeight.w500,
+                  );
+                }),
                 destinations: [
                   for (final item in visibleEntries)
                     NavigationDestination(
-                      icon: Icon(item.icon),
+                      icon: Icon(item.icon, color: muted),
+                      selectedIcon: Icon(item.icon, color: green),
                       label: item.title == 'Туслах утга'
                           ? 'Туслах'
                           : item.title,
                     ),
                   if (compactNav)
                     const NavigationDestination(
-                      icon: Icon(Icons.more_horiz),
+                      icon: Icon(Icons.more_horiz, color: muted),
+                      selectedIcon: Icon(Icons.more_horiz, color: green),
                       label: 'Бусад',
                     ),
                 ],
@@ -332,9 +455,9 @@ class _WarehouseLayout extends StatelessWidget {
 
 enum _StockFilter {
   all('Нийт бүртгэл', Icons.inventory_2_outlined, _accent),
-  low('Бага үлдэгдэл', Icons.trending_down_rounded, Color(0xffac620a)),
-  soon('30 хоногт дуусах', Icons.event_outlined, Color(0xff6652aa)),
-  expired('Хугацаа хэтэрсэн', Icons.event_busy_outlined, Color(0xffbd3548)),
+  low('Бага үлдэгдэл', Icons.trending_down_rounded, warningInk),
+  soon('30 хоногт дуусах', Icons.event_outlined, violet),
+  expired('Хугацаа хэтэрсэн', Icons.event_busy_outlined, errorInk),
   empty('Үлдэгдэлгүй', Icons.remove_shopping_cart_outlined, muted),
   missing('Лотгүй', Icons.label_off_outlined, muted);
 
@@ -638,71 +761,94 @@ class _StockDashboardState extends State<_StockDashboard> {
   Widget metric(_StockFilter f, int count, bool compact) {
     final active = filter == f;
     final label = f == _StockFilter.low ? '${f.label} ≤ $minimum' : f.label;
-    final icon = Container(
-      width: compact ? 32 : 40,
-      height: compact ? 32 : 40,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(11),
-        color: f.color.withValues(alpha: .095),
-      ),
-      child: Icon(f.icon, color: f.color, size: compact ? 18 : 22),
-    );
-    final value = Text(
+    final number = Text(
       '$count',
       style: TextStyle(
-        color: _navy,
-        fontSize: compact ? 22 : 25,
-        height: 1.12,
+        color: active ? f.color : ink,
+        fontSize: compact ? 21 : 27,
+        height: 1.08,
         fontWeight: FontWeight.w700,
-        letterSpacing: -.6,
+        letterSpacing: -.45,
         fontFeatures: const [ui.FontFeature.tabularFigures()],
+      ),
+    );
+    final value = Align(
+      alignment: Alignment.centerLeft,
+      child: FittedBox(fit: BoxFit.scaleDown, child: number),
+    );
+    final glyph = Container(
+      width: compact ? 26 : 40,
+      height: compact ? 26 : 40,
+      decoration: BoxDecoration(
+        border: Border.all(color: f.color.withValues(alpha: .22)),
+        color: f.color.withValues(alpha: .09),
+        borderRadius: BorderRadius.circular(compact ? 7 : 10),
+      ),
+      child: Icon(f.icon, color: f.color, size: compact ? 17 : 22),
+    );
+    final caption = Text(
+      label,
+      style: TextStyle(
+        fontSize: compact ? 12 : 13,
+        fontWeight: FontWeight.w500,
+        color: active ? ink : muted,
       ),
     );
     return Semantics(
       button: true,
       selected: active,
       child: Material(
-        color: active ? const Color(0xfff3fdfa) : Colors.white,
+        color: panelColor,
         shape: RoundedRectangleBorder(
-          side: BorderSide(
-            color: active ? _accent : _rule,
-            width: active ? 1.5 : 1,
-          ),
-          borderRadius: BorderRadius.circular(13),
+          side: BorderSide(color: active ? f.color : lineColor),
+          borderRadius: BorderRadius.circular(11),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () =>
               changeResults(() => filter = active ? _StockFilter.all : f),
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: compact ? 11 : 16,
-              vertical: compact ? 11 : 18,
+          child: Ink(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  f.color.withValues(alpha: active ? .14 : .04),
+                  Colors.transparent,
+                ],
+              ),
             ),
-            child: Row(
-              children: [
-                icon,
-                SizedBox(width: compact ? 9 : 13),
-                Expanded(
-                  child: Column(
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 10 : 16,
+              vertical: compact ? 9 : 15,
+            ),
+            child: compact
+                ? Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      value,
-                      const SizedBox(height: 5),
-                      Text(
-                        label,
-                        style: TextStyle(
-                          fontSize: compact ? 11.5 : 13,
-                          color: active ? _accent : _subtle,
-                          fontWeight: FontWeight.w500,
+                      Row(
+                        children: [
+                          glyph,
+                          const SizedBox(width: 9),
+                          Expanded(child: value),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      caption,
+                    ],
+                  )
+                : Row(
+                    children: [
+                      glyph,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [value, const SizedBox(height: 4), caption],
                         ),
                       ),
                     ],
                   ),
-                ),
-              ],
-            ),
           ),
         ),
       ),
@@ -816,8 +962,8 @@ class _StockDashboardState extends State<_StockDashboard> {
         hintText: compact
             ? 'Нэр, лот, нэхэмжлэх №'
             : 'Нэр, SKU, баркод, лот, нэхэмжлэхийн дугаар, байршил',
-        hintStyle: const TextStyle(fontSize: 14, color: Color(0xff718094)),
-        fillColor: const Color(0xfff9fafc),
+        hintStyle: const TextStyle(fontSize: 14, color: muted),
+        fillColor: inputSurface,
         filled: true,
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(9)),
         enabledBorder: OutlineInputBorder(
@@ -852,11 +998,11 @@ class _StockDashboardState extends State<_StockDashboard> {
     );
     final scanStyle = FilledButton.styleFrom(
       backgroundColor: _accent,
-      foregroundColor: Colors.white,
+      foregroundColor: deepSpace,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
     );
     return ColoredBox(
-      color: Colors.white,
+      color: panelColor,
       child: Padding(
         padding: EdgeInsets.fromLTRB(
           compact ? 10 : 18,
@@ -894,7 +1040,7 @@ class _StockDashboardState extends State<_StockDashboard> {
                       tooltip: 'Код уншуулах',
                       style: IconButton.styleFrom(
                         backgroundColor: _accent,
-                        foregroundColor: Colors.white,
+                        foregroundColor: deepSpace,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(9),
                         ),
@@ -1001,7 +1147,7 @@ class _StockDashboardState extends State<_StockDashboard> {
   Widget get tableHeader => Container(
     padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
     decoration: const BoxDecoration(
-      color: Color(0xfff7f9fb),
+      color: deepSpaceMid,
       border: Border.symmetric(horizontal: BorderSide(color: _rule)),
     ),
     child: DefaultTextStyle(
@@ -1046,13 +1192,18 @@ class _StockDashboardState extends State<_StockDashboard> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
         decoration: BoxDecoration(
-          color: f.color.withValues(alpha: .08),
-          borderRadius: BorderRadius.circular(20),
+          color: f.color.withValues(alpha: .09),
+          border: Border.all(color: f.color.withValues(alpha: .17)),
+          borderRadius: BorderRadius.circular(7),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.circle, size: 7, color: f.color),
+            Icon(
+              f == _StockFilter.all ? Icons.check_rounded : f.icon,
+              size: 14,
+              color: f.color,
+            ),
             const SizedBox(width: 6),
             Flexible(
               child: Text(
@@ -1070,16 +1221,70 @@ class _StockDashboardState extends State<_StockDashboard> {
     );
   }
 
+  Widget invoiceCell(_StockLine line, {bool compact = false}) {
+    final stock = line.product.apiStock;
+    final linked = stock != null && (_orderInvoiceId(stock) ?? '').isNotEmpty;
+    if (line.invoice.isEmpty)
+      return Text(
+        compact ? 'Нэхэмжлэх № —' : '—',
+        style: const TextStyle(color: muted, fontSize: 12),
+      );
+    final value = Text(
+      compact ? 'Нэхэмжлэх № ${line.invoice}' : '№ ${line.invoice}',
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontWeight: FontWeight.w600,
+        fontSize: 13,
+        color: linked ? aquaGlow : ink,
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: Tooltip(
+        message: linked ? 'Нэхэмжлэх харах · ${line.invoice}' : line.invoice,
+        child: linked
+            ? InkWell(
+                onTap: () => widget.openInvoice(stock),
+                borderRadius: BorderRadius.circular(4),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: compact ? 5 : 10),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(child: value),
+                      const SizedBox(width: 3),
+                      const Icon(
+                        Icons.north_east_rounded,
+                        size: 13,
+                        color: aquaGlow,
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            : value,
+      ),
+    );
+  }
+
   Widget lineItem(_StockLine l, bool wide) {
     final low = l.matches(_StockFilter.low, minimum);
-    final quantity = Text(
-      _stockText(l.qty),
-      textAlign: TextAlign.end,
-      style: TextStyle(
-        fontWeight: FontWeight.w700,
-        color: low ? _StockFilter.low.color : _navy,
-        fontSize: 16,
-        fontFeatures: const [ui.FontFeature.tabularFigures()],
+    final quantity = Align(
+      alignment: Alignment.centerRight,
+      widthFactor: 1,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          _stockText(l.qty),
+          textAlign: TextAlign.end,
+          style: TextStyle(
+            fontWeight: FontWeight.w700,
+            color: low ? _StockFilter.low.color : _navy,
+            fontSize: 17,
+            fontFeatures: const [ui.FontFeature.tabularFigures()],
+          ),
+        ),
       ),
     );
     final name = Column(
@@ -1095,13 +1300,7 @@ class _StockDashboardState extends State<_StockDashboard> {
             color: _navy,
           ),
         ),
-        if (!wide)
-          Text(
-            'Нэхэмжлэх № ${l.invoice.isEmpty ? '—' : l.invoice}',
-            style: const TextStyle(color: _accent, fontSize: 12),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
+        if (!wide) invoiceCell(l, compact: true),
         if (l.product.reference.isNotEmpty || l.variant.isNotEmpty) ...[
           const SizedBox(height: 3),
           Text(
@@ -1130,11 +1329,11 @@ class _StockDashboardState extends State<_StockDashboard> {
       width: 30,
       child: Align(
         alignment: Alignment.centerRight,
-        child: Icon(Icons.chevron_right, size: 18, color: Color(0xff91a0af)),
+        child: Icon(Icons.chevron_right, size: 18, color: muted),
       ),
     );
     return InkWell(
-      hoverColor: const Color(0xfff2fbf8),
+      hoverColor: const Color(0x0f5ce8fc),
       onTap: () => details(l),
       child: Container(
         padding: EdgeInsets.symmetric(
@@ -1142,11 +1341,11 @@ class _StockDashboardState extends State<_StockDashboard> {
           vertical: wide ? 12 : 14,
         ),
         decoration: const BoxDecoration(
-          border: Border(bottom: BorderSide(color: Color(0xffe9edf2))),
+          border: Border(bottom: BorderSide(color: lineColor)),
         ),
         child: DefaultTextStyle(
           style: const TextStyle(
-            color: Color(0xff35445a),
+            color: ink,
             fontSize: 13.5,
             fontFeatures: [ui.FontFeature.tabularFigures()],
           ),
@@ -1154,17 +1353,7 @@ class _StockDashboardState extends State<_StockDashboard> {
               ? Row(
                   children: [
                     Expanded(flex: 5, child: description),
-                    Expanded(
-                      flex: 3,
-                      child: Text(
-                        'Нэхэмжлэх № ${l.invoice.isEmpty ? '—' : l.invoice}',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 13,
-                          color: l.invoice.isEmpty ? muted : green,
-                        ),
-                      ),
-                    ),
+                    Expanded(flex: 3, child: invoiceCell(l)),
                     Expanded(
                       flex: 2,
                       child: Text(
@@ -1183,7 +1372,16 @@ class _StockDashboardState extends State<_StockDashboard> {
                     ),
                     Expanded(
                       flex: 3,
-                      child: Text(l.expiry.isEmpty ? '—' : l.expiry),
+                      child: Text(
+                        l.expiry.isEmpty ? '—' : l.expiry,
+                        style: TextStyle(
+                          color: l.matches(_StockFilter.expired, minimum)
+                              ? errorInk
+                              : l.matches(_StockFilter.soon, minimum)
+                              ? violet
+                              : ink,
+                        ),
+                      ),
                     ),
                     SizedBox(width: 144, child: statusLabel(l)),
                     SizedBox(width: 92, child: quantity),
@@ -1195,7 +1393,10 @@ class _StockDashboardState extends State<_StockDashboard> {
                     Row(
                       children: [
                         Expanded(child: description),
-                        quantity,
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 90),
+                          child: quantity,
+                        ),
                         arrow,
                       ],
                     ),
@@ -1246,9 +1447,9 @@ class _StockDashboardState extends State<_StockDashboard> {
     builder: (ctx, box) {
       final compact = box.maxWidth < 760;
       final table = box.maxWidth >= 852;
-      final padding = compact ? 12.0 : 26.0;
-      final gap = compact ? 8.0 : 14.0;
-      final columns = compact ? 2 : 4;
+      final padding = compact ? 12.0 : 24.0;
+      final gap = compact ? 8.0 : 12.0;
+      final columns = box.maxWidth < 680 ? 2 : 4;
       final width =
           (box.maxWidth - padding * 2 - gap * (columns - 1)) / columns;
       final terms = _searchTerms(search.text);
@@ -1292,13 +1493,13 @@ class _StockDashboardState extends State<_StockDashboard> {
         child: Column(
           children: [
             if (box.maxHeight > 320) ...[widget.summary, SizedBox(height: gap)],
-            if (box.maxHeight > (compact ? 530 : 440)) ...[
+            if (box.maxHeight > (columns == 2 ? 530 : 440)) ...[
               metrics,
-              SizedBox(height: compact ? 12 : 20),
+              SizedBox(height: compact ? 10 : 14),
             ],
             Expanded(
               child: Material(
-                color: Colors.white,
+                color: panelColor,
                 shape: _panelShape,
                 clipBehavior: Clip.antiAlias,
                 child: Column(
@@ -1362,119 +1563,149 @@ class _StockDashboardState extends State<_StockDashboard> {
   );
 }
 
-// Axonometric cartons share a single projection so the tape and labels line up.
+// All stock boxes, labels and the scan plane use the same projection.
 class _WarehouseIllustration extends CustomPainter {
   const _WarehouseIllustration();
   @override
-  void paint(Canvas canvas, Size size) {
+  void paint(Canvas layer, Size size) {
+    if (size.isEmpty) return;
     final scale = math.min(size.width / 520, size.height / 410);
-    canvas.translate(size.width / 2, size.height / 2 + scale * 55);
-    canvas.scale(scale);
+    layer.save();
+    layer.clipRect(Offset.zero & size);
+    layer.translate(size.width / 2, size.height / 2);
+    layer.scale(scale);
+    const bounds = Rect.fromLTWH(-260, -205, 520, 410);
+    final glow = Paint()
+      ..shader = ui.Gradient.radial(
+        const Offset(0, -4),
+        210,
+        const [Color(0x2056ffe1), Color(0x0c22a7ee), Colors.transparent],
+        const [0.0, .54, 1.0],
+      );
+    layer.drawRect(bounds, glow);
     Offset project(double x, double y, double z) =>
-        Offset((x - y) * .90, (x + y) * .44 - z);
-    final pen = Paint();
-    void face(Color color, List<Offset> points) {
-      canvas.drawPath(Path()..addPolygon(points, true), pen..color = color);
+        Offset((x - y) * .84, (x + y) * .42 - z + 62);
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeJoin = StrokeJoin.round
+      ..strokeCap = StrokeCap.round;
+    final fill = Paint();
+    void line(List<Offset> points, Color color, [double width = 1]) {
+      layer.drawPath(
+        Path()..addPolygon(points, false),
+        stroke
+          ..color = color
+          ..strokeWidth = width,
+      );
     }
 
-    for (int i = -6; i <= 6; i++) {
-      final v = i * 44.0;
-      pen.color = const Color(0x20b8f6da);
-      canvas.drawLine(project(-220, v, 0), project(220, v, 0), pen);
-      canvas.drawLine(project(v, -220, 0), project(v, 220, 0), pen);
+    void face(List<Offset> points, Color base, Color edge) {
+      final path = Path()..addPolygon(points, true);
+      layer.drawPath(path, fill..color = base);
+      layer.drawPath(
+        path,
+        stroke
+          ..color = edge
+          ..strokeWidth = 1.2,
+      );
     }
+
+    // Fade the projection grid at the perimeter to avoid hard edges on the login panel.
+    final grid = Paint()
+      ..strokeWidth = 1
+      ..shader = ui.Gradient.radial(const Offset(0, 46), 245, const [
+        Color(0x4053d8ea),
+        Colors.transparent,
+      ]);
+    for (int i = -9; i <= 9; i++) {
+      final v = i * 32.0;
+      layer.drawLine(project(-300, v, 0), project(300, v, 0), grid);
+      layer.drawLine(project(v, -300, 0), project(v, 300, 0), grid);
+    }
+    for (final pair in [(-1, -1), (1, 1), (1, -1), (-1, 1)]) {
+      final x = pair.$1 * 137.0, y = pair.$2 * 137.0;
+      final corner = [
+        project(x, y * .74, 0),
+        project(x, y, 0),
+        project(x * .74, y, 0),
+      ];
+      line(corner, green.withValues(alpha: .11), 8);
+      line(corner, green, 2.1);
+    }
+    final platform = [
+      project(-124, -124, 0),
+      project(124, -124, 0),
+      project(124, 124, 0),
+      project(-124, 124, 0),
+    ];
+    face(platform, const Color(0xff102a40), aquaGlow.withValues(alpha: .75));
+    line(
+      [
+        platform[1],
+        platform[2],
+        platform[3],
+      ].map((p) => p.translate(0, 6)).toList(),
+      aquaGlow.withValues(alpha: .45),
+      1.4,
+    );
+
     void carton(
       double x,
       double y,
       double z,
-      double w,
-      double h,
-      Color top,
-      Color left,
-      Color right,
-    ) {
-      Offset point(double a, double b, double c) =>
+      Color tint, {
+      bool scanned = false,
+    }) {
+      const w = 109.0, h = 76.0;
+      Offset p(double a, double b, double c) =>
           project(x + w * a, y + w * b, z + h * c);
-      face(left, [
-        point(0, 1, 0),
-        point(1, 1, 0),
-        point(1, 1, 1),
-        point(0, 1, 1),
-      ]);
-      face(right, [
-        point(1, 0, 0),
-        point(1, 1, 0),
-        point(1, 1, 1),
-        point(1, 0, 1),
-      ]);
-      face(top, [
-        point(0, 0, 1),
-        point(1, 0, 1),
-        point(1, 1, 1),
-        point(0, 1, 1),
-      ]);
-      face(const Color(0x91ffffff), [
-        point(.41, 0, 1),
-        point(.59, 0, 1),
-        point(.59, 1, 1),
-        point(.41, 1, 1),
-      ]);
-      face(const Color(0x88ffffff), [
-        point(.41, 1, 1),
-        point(.59, 1, 1),
-        point(.59, 1, .78),
-        point(.41, 1, .78),
-      ]);
-      face(Colors.white, [
-        point(.1, 1, .15),
-        point(.54, 1, .15),
-        point(.54, 1, .48),
-        point(.1, 1, .48),
-      ]);
-      for (int i = 0; i < 11; i++) {
-        final a = .145 + i * .032;
-        pen.color = _railColor;
-        canvas.drawLine(
-          point(a, 1, .22),
-          point(a, 1, .41),
-          pen..strokeWidth = i % 3 == 0 ? 2 : 1,
-        );
+      Color shade(double alpha) =>
+          Color.alphaBlend(tint.withValues(alpha: alpha), panelColor);
+      final rim = tint.withValues(alpha: .74);
+      face([p(0, 1, 0), p(1, 1, 0), p(1, 1, 1), p(0, 1, 1)], shade(.15), rim);
+      face([p(1, 0, 0), p(1, 1, 0), p(1, 1, 1), p(1, 0, 1)], shade(.06), rim);
+      face([p(0, 0, 1), p(1, 0, 1), p(1, 1, 1), p(0, 1, 1)], shade(.28), rim);
+      // Tamper tape turns down the near face above the shipping label.
+      final tape = tint.withValues(alpha: .36);
+      face(
+        [p(.42, 0, 1), p(.58, 0, 1), p(.58, 1, 1), p(.42, 1, 1)],
+        tape,
+        tape,
+      );
+      face(
+        [p(.42, 1, 1), p(.58, 1, 1), p(.58, 1, .8), p(.42, 1, .8)],
+        tape,
+        tape,
+      );
+      line([p(.5, 0, 1), p(.5, 1, 1), p(.5, 1, .8)], shade(.10), 1.4);
+      face(
+        [p(.12, 1, .17), p(.62, 1, .17), p(.62, 1, .51), p(.12, 1, .51)],
+        tint,
+        tint,
+      );
+      for (int i = 0; i < 12; i++) {
+        final a = .17 + i * .036;
+        line([p(a, 1, .23), p(a, 1, .44)], deepSpace, i % 4 == 0 ? 2.2 : 1.1);
       }
-      pen.strokeWidth = 1;
+      for (int i = 0; i < 3; i++) {
+        final b = .14 + i * .085;
+        line([p(1, b, .18), p(1, b, .37)], rim, 2.3);
+      }
+      if (scanned) {
+        final beam = [p(0, 1, .69), p(1, 1, .69), p(1, 0, .69)];
+        line(beam, tint.withValues(alpha: .13), 13);
+        line(beam, tint.withValues(alpha: .36), 5);
+        line(beam, ink, 1.8);
+        layer.drawCircle(beam[1], 3, fill..color = ink);
+      }
     }
 
-    for (final base in [(-116.0, -116.0), (-116.0, 6.0), (6.0, -116.0)]) {
-      carton(
-        base.$1,
-        base.$2,
-        0,
-        110,
-        93,
-        const Color(0xffd9fff0),
-        const Color(0xff91d8ba),
-        const Color(0xff49ad94),
-      );
-    }
-    carton(
-      -116,
-      -116,
-      93,
-      110,
-      93,
-      const Color(0xfff1fff8),
-      const Color(0xffcdeadd),
-      const Color(0xff85c4b2),
-    );
-    carton(
-      18,
-      18,
-      0,
-      102,
-      89,
-      const Color(0xffffdd99),
-      const Color(0xffefb866),
-      const Color(0xffcb824b),
-    );
+    carton(-115, -115, 0, aquaGlow);
+    carton(-115, -115, 76, green);
+    carton(-115, 6, 0, violet);
+    carton(6, -115, 0, aquaGlow);
+    carton(6, 6, 0, green, scanned: true);
+    layer.restore();
   }
 
   @override
@@ -1490,9 +1721,9 @@ class _ItemThumbnail extends StatelessWidget {
     height: 44,
     padding: const EdgeInsets.all(3),
     decoration: BoxDecoration(
-      color: const Color(0xfff4f6f8),
+      color: deepSpaceMid,
       borderRadius: BorderRadius.circular(9),
-      border: Border.all(color: const Color(0xffe8edf2)),
+      border: Border.all(color: lineColor),
     ),
     child: Image.network(
       product.imageUrl!,

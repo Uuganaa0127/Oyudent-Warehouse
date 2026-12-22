@@ -63,6 +63,43 @@ class LocalTools(unittest.TestCase):
             finally:
                 app.close()
 
+    def test_approved_product_export_keeps_both_languages_and_correct_branch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = pc_assistant.ProductWorkspace()
+            self.addCleanup(app.close)
+
+            def call(branch, action, **fields):
+                payload = json.dumps({"action": action, **fields}).encode()
+                return app.product_action("http://127.0.0.1:8781", Path(tmp), branch,
+                                          payload, "application/json")
+
+            reviewed = dict(title="Cement", ref="C-17", source="Cement for mixing",
+                            mnName="Цемент", mn="Зуурах цемент", en="Mixing cement",
+                            productId="p-17", confirmed=True)
+            try:
+                call("C", "save", title="Draft only")
+                with self.assertRaises(ValueError):
+                    call("", "approveRegistered", **reviewed)
+                with self.assertRaises(RuntimeError):
+                    call("C", "approveRegistered", **{**reviewed, "confirmed":False})
+                self.assertEqual(call("C", "products")["approved"], 0)
+                first = call("C", "approveRegistered", **reviewed)
+                reviewed["en"] = "Cement for mixing"
+                updated = call("C", "approveRegistered", **reviewed)
+                self.assertEqual(updated["id"], first["id"])
+                summary = call("C", "products")
+                self.assertEqual(summary["approved"], 1)
+                self.assertEqual([x["title"] for x in summary["records"]], ["Draft only"])
+                lines = (app.data / "Approved-training.jsonl").read_text(encoding="utf-8").splitlines()
+                self.assertEqual(len(lines), 1)
+                answer = json.loads(json.loads(lines[0])["messages"][-1]["content"])
+                for key in ("en","mn","mnName"):
+                    self.assertEqual(answer[key], reviewed[key])
+                self.assertEqual(call("O", "products")["approved"], 0)
+                self.assertEqual(call("C", "products")["approved"], 1)
+            finally:
+                app.close()
+
     def test_local_boundary(self):
         address = server.ThreadingHTTPServer(("127.0.0.1",0), server.Warehouse)
         self.addCleanup(address.server_close)

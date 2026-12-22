@@ -12,14 +12,65 @@ class OyudentWarehouseApp extends StatelessWidget {
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       useMaterial3: true,
-      brightness: Brightness.light,
+      brightness: Brightness.dark,
+      canvasColor: panelColor,
+      splashFactory: InkRipple.splashFactory,
+      splashColor: const Color(0x2452F2C4),
+      iconTheme: const IconThemeData(color: muted),
+      listTileTheme: const ListTileThemeData(
+        iconColor: muted,
+        textColor: ink,
+        selectedColor: green,
+        selectedTileColor: activeSurface,
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: aquaGlow,
+          minimumSize: const Size(42, 42),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+        ),
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: panelColor,
+        surfaceTintColor: Colors.transparent,
+        showDragHandle: true,
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: panelColor,
+        indicatorColor: activeSurface,
+        labelTextStyle: WidgetStateProperty.resolveWith(
+          (states) => TextStyle(
+            color: states.contains(WidgetState.selected) ? green : muted,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        iconTheme: WidgetStateProperty.resolveWith(
+          (states) => IconThemeData(
+            color: states.contains(WidgetState.selected) ? green : muted,
+          ),
+        ),
+      ),
+      expansionTileTheme: const ExpansionTileThemeData(
+        iconColor: green,
+        collapsedIconColor: muted,
+        textColor: green,
+        collapsedTextColor: ink,
+      ),
       hoverColor: const Color(0x1668ECFF),
       focusColor: const Color(0x3368ECFF),
       textSelectionTheme: const TextSelectionThemeData(
         cursorColor: aquaGlow,
         selectionColor: Color(0x5068ECFF),
       ),
-      popupMenuTheme: const PopupMenuThemeData(color: deepSpaceMid),
+      popupMenuTheme: PopupMenuThemeData(
+        color: deepSpaceMid,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: const BorderSide(color: lineColor),
+        ),
+      ),
       snackBarTheme: const SnackBarThemeData(
         backgroundColor: deepSpaceMid,
         contentTextStyle: TextStyle(color: ink),
@@ -28,7 +79,7 @@ class OyudentWarehouseApp extends StatelessWidget {
         backgroundColor: inputSurface,
         selectedColor: activeSurface,
         side: const BorderSide(color: lineColor),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
       ),
       dataTableTheme: const DataTableThemeData(
         headingRowColor: WidgetStatePropertyAll(deepSpaceMid),
@@ -42,9 +93,22 @@ class OyudentWarehouseApp extends StatelessWidget {
       colorScheme:
           ColorScheme.fromSeed(
             seedColor: green,
-            brightness: Brightness.light,
+            brightness: Brightness.dark,
             surface: panelColor,
           ).copyWith(
+            surfaceTint: Colors.transparent,
+            surfaceContainerLowest: deepSpace,
+            surfaceContainerLow: inputSurface,
+            surfaceContainer: panelColor,
+            surfaceContainerHigh: deepSpaceMid,
+            surfaceContainerHighest: lineColor,
+            outlineVariant: lineColor,
+            secondaryContainer: activeSurface,
+            onSecondaryContainer: aquaGlow,
+            onSecondary: deepSpace,
+            onTertiary: deepSpace,
+            errorContainer: errorSurface,
+            onErrorContainer: errorInk,
             primary: green,
             onPrimary: deepSpace,
             secondary: aquaGlow,
@@ -62,7 +126,7 @@ class OyudentWarehouseApp extends StatelessWidget {
           foregroundColor: deepSpace,
           minimumSize: const Size(44, 42),
           textStyle: const TextStyle(fontWeight: FontWeight.w600),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -70,7 +134,7 @@ class OyudentWarehouseApp extends StatelessWidget {
           foregroundColor: green,
           minimumSize: const Size(44, 42),
           side: const BorderSide(color: lineColor),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
         ),
       ),
       dialogTheme: DialogThemeData(
@@ -81,6 +145,7 @@ class OyudentWarehouseApp extends StatelessWidget {
           side: const BorderSide(color: lineColor),
         ),
       ),
+
       dividerTheme: const DividerThemeData(color: lineColor, thickness: 1),
       tooltipTheme: TooltipThemeData(
         textStyle: const TextStyle(color: ink),
@@ -91,7 +156,7 @@ class OyudentWarehouseApp extends StatelessWidget {
       ),
 
       appBarTheme: const AppBarTheme(
-        backgroundColor: panelColor,
+        backgroundColor: canvas,
         foregroundColor: ink,
         surfaceTintColor: Colors.transparent,
         centerTitle: false,
@@ -109,17 +174,25 @@ class OyudentWarehouseApp extends StatelessWidget {
       visualDensity: VisualDensity.standard,
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
+        hintStyle: const TextStyle(color: Color(0xFF8FA6C0), fontSize: 14),
+        labelStyle: const TextStyle(color: muted),
+        floatingLabelStyle: const TextStyle(
+          color: aquaGlow,
+          fontWeight: FontWeight.w600,
+        ),
+        prefixIconColor: muted,
+        suffixIconColor: muted,
         fillColor: inputSurface,
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(7),
+          borderRadius: BorderRadius.circular(9),
           borderSide: const BorderSide(color: lineColor),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(7),
+          borderRadius: BorderRadius.circular(9),
           borderSide: const BorderSide(color: lineColor),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(7),
+          borderRadius: BorderRadius.circular(9),
           borderSide: const BorderSide(color: aquaGlow, width: 1.6),
         ),
         contentPadding: const EdgeInsets.symmetric(

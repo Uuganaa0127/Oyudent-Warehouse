@@ -158,14 +158,14 @@
           <rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M10 9v11"/>
         </svg>
         <h3>Нэг салбарын үлдэгдэл оруулах</h3>
-        <p>Хяналт цэснээс салбараа сонгоод CSV татна уу. Үргэлжлүүлж тоолох бол өмнө хадгалсан нооргоо нээнэ үү.</p>
+        <p>Тойм хэсгээс салбарынхаа үлдэгдлийг CSV файлаар татаж оруулна уу. Үргэлжлүүлж тоолох бол өмнө хадгалсан нооргоо нээнэ үү.</p>
         <button class="oc-primary" id="oc-open" autofocus>CSV эсвэл ноорог нээх</button>
         <small>Файлыг серверт илгээхгүй. Системийн үлдэгдэл өөрчлөгдөхгүй.</small>
       </div>
       <div id="oc-error" role="alert"></div>
       <div class="oc-work" hidden>
         <div class="oc-tools">
-          <input id="oc-search" type="search" placeholder="Нэр, SKU, баркод, лот, тавиур…" aria-label="Бараа хайх" autocomplete="off">
+          <input id="oc-search" type="search" placeholder="Баркод уншуулах, нэр, лот, тавиур, нэхэмжлэхээр хайх…" aria-label="Бараа хайх" autocomplete="off">
           <select id="oc-filter" aria-label="Бараа шүүх">
             <option value="all">Бүх бараа</option><option value="pending">Тоолоогүй</option>
             <option value="counted">Тоолсон</option><option value="changed">Зөрүүтэй</option>
@@ -175,8 +175,12 @@
           </select>
           <button id="oc-replace">Файл солих</button>
         </div>
-        <div class="oc-stat"><span role="status" id="oc-progress"></span><progress aria-label="Тооллогын явц"></progress>
-          <span id="oc-changed"></span></div>
+        <div class="oc-stat" role="status" aria-atomic="true">
+          <span>Тоолсон<b id="oc-progress"></b></span>
+          <span>Үлдсэн<b id="oc-pending"></b></span>
+          <span>Зөрүүтэй<b id="oc-changed"></b></span>
+          <progress aria-label="Тооллогын явц"></progress>
+        </div>
         <div class="oc-list">
           <div class="oc-grid oc-labels"><span>Бараа</span><span>Байршил · Лот</span><span>Дуусах огноо</span>
           <span>Систем</span><span>Тоолсон</span><span>Зөрүү</span></div>
@@ -193,7 +197,7 @@
       <dialog id="oc-editor" aria-labelledby="oc-item">
         <form autocomplete="off">
           <h3 id="oc-item"></h3><p id="oc-detail"></p>
-          <label>Тоолсон ширхэг<input name="pieces" inputmode="numeric" maxlength="15" required autofocus></label>
+          <label>Тоолсон ширхэг<input id="oc-pieces" name="pieces" inputmode="numeric" maxlength="15" required autofocus></label>
           <label>Дуусах огноо <small>Заавал биш</small>
             <input name="expiry" placeholder="ЖЖЖЖ-СС эсвэл ЖЖЖЖ-СС-ӨӨ" maxlength="10"></label>
           <span id="oc-delta" role="status"></span>
@@ -262,6 +266,7 @@
       button.className = 'oc-grid oc-row';
       button.dataset.row = row.index;
       const s = row.stock, c = row.count, state = status(row, day);
+      button.dataset.status = !c ? 'pending' : changed(row) ? 'changed' : 'done';
       function cell(label, value, detail, tone) {
         const span = document.createElement('span');
         span.dataset.label = label;
@@ -276,7 +281,7 @@
       }
       cell('Бараа', s[2], [s[3], s[4] && 'SKU ' + s[4], s[5]].filter(Boolean).join(' · '));
       cell('Байршил', [s[6], s[7]].filter(Boolean).join(' · ') || '—',
-        [s[8] && 'Лот ' + s[8], s[9] && '№ ' + s[9]].filter(Boolean).join(' · '));
+        [s[8] && 'Лот ' + s[8], s[9] && 'Нэхэмжлэх № ' + s[9]].filter(Boolean).join(' · '));
       cell('Дуусах', s[10] || '—', c && c.expiry !== s[10] ? 'Тоолсон ' + (c.expiry || '—') :
         state.expired ? 'Хэтэрсэн' : state.soon ? '30 хоногт' : '', state.expired ? 'oc-red' : state.soon ? 'oc-gold' : '');
       cell('Систем', s[11], state.low ? 'Бага' : '', state.low ? 'oc-gold' : '');
@@ -292,17 +297,25 @@
       visible = filter(book.rows, search.value, select.value, day);
       const counted = book.rows.reduce((n, r) => n + Number(!!r.count), 0);
       const mismatched = book.rows.reduce((n, r) => n + Number(changed(r)), 0);
-      text('#oc-progress', `Тоолсон ${counted} / ${book.rows.length}`);
+      text('#oc-progress', `${counted} / ${book.rows.length}`);
+      text('#oc-pending', book.rows.length-counted);
       el('progress').max = book.rows.length;
       el('progress').value = counted;
-      text('#oc-changed', `Зөрүүтэй ${mismatched}`);
+      text('#oc-changed', mismatched);
       el('#oc-report').disabled = !counted;
       page = Math.min(page, Math.max(0, Math.ceil(visible.length / pageSize) - 1));
       const start = page * pageSize;
       const rows = visible.slice(start, start + pageSize);
       const target = el('#oc-rows');
       target.replaceChildren(...rows.map(r => rowButton(r, day)));
-      if (!rows.length) target.textContent = 'Тохирох бараа олдсонгүй.';
+      if (!rows.length) {
+        const empty = document.createElement('p');
+        empty.className = 'oc-empty';
+        empty.textContent = select.value==='pending' && counted===book.rows.length
+          ? 'Бүх мөрийг тооллоо. Зөрүүгээ шалгаад тайлангаа татна уу.'
+          : 'Тохирох бараа олдсонгүй. Хайлтын үг, шүүлтээ шалгана уу.';
+        target.appendChild(empty);
+      }
       text('#oc-range', rows.length ? `${start+1}–${start+rows.length} / ${visible.length} мөр` : '0 мөр');
       el('#oc-prev').disabled = !page;
       el('#oc-next').disabled = start + rows.length >= visible.length;
@@ -310,12 +323,14 @@
     }
     search.oninput = select.onchange = () => refresh();
     search.onkeydown = e => {
-      if (e.key === 'Enter' && visible.length === 1) edit(visible[0]);
+      if (e.key === 'Enter' && !e.isComposing && visible.length === 1) edit(visible[0],true);
     };
     el('#oc-prev').onclick = () => refresh(page-1);
     el('#oc-next').onclick = () => refresh(page+1);
 
-    function edit(row) {
+    let scanning=false;
+    function edit(row,fromSearch=false) {
+      scanning=fromSearch;
       selected = row;
       const s = row.stock;
       text('#oc-item', s[2]);
@@ -338,6 +353,12 @@
       selected.count = count;
       dirty = true;
       editor.close();
+      if(scanning){
+        search.value='';
+        refresh();
+        search.focus();
+        return;
+      }
       const list = el('.oc-list'), top = list.scrollTop;
       refresh(page);
       list.scrollTop = top;

@@ -21,6 +21,16 @@ class _CountBook {
   bool restored = false;
   int invalidated = 0;
 
+  bool get hasShelfDraft {
+    if (restored || !persistent)
+      return entries.keys.any((key) => key.contains('shelf:'));
+    try {
+      return readCountDraft(storageKey)?.contains('shelf:') == true;
+    } catch (_) {
+      return true;
+    }
+  }
+
   void restore(Map<_StockLine, String> keys) {
     final byId = {for (final e in keys.entries) e.value: e.key};
     invalidated = 0;
@@ -125,6 +135,7 @@ enum _CountFilter {
   all('Бүгд'),
   pending('Тоолоогүй'),
   counted('Тоолсон'),
+  different('Зөрүүтэй'),
   local('Зөвхөн CSV');
 
   const _CountFilter(this.title);
@@ -133,10 +144,11 @@ enum _CountFilter {
 
 class _CountInventory {
   final lines = <_StockLine>[];
-  final ids = <_StockLine, Object>{};
+  final lots = <_StockLine, _CountLot>{};
+  final issues = <_StockLine, String>{};
   final catalogOnly = <_StockLine>{};
 
-  _CountInventory(_OperationsHub hub) {
+  _CountInventory(_OperationsHub hub, _ShelfData? shelfData) {
     bool allowed(_Row row) => _matchesBranch(
       row,
       hub.branchId,
@@ -145,12 +157,6 @@ class _CountInventory {
     );
     String productId(_Row c) =>
         _countId(c['product_id'] ?? c['productId'] ?? c['id']);
-    String variantId(_Row r) => _countId(
-      r['variant_id'] ??
-          r['product_variant_id'] ??
-          r['variantId'] ??
-          r['productVariantId'],
-    );
     final products = <String, _Row>{
       for (final c in hub.catalog.where(allowed))
         if (productId(c).isNotEmpty) productId(c): c,
@@ -195,44 +201,47 @@ class _CountInventory {
     }
 
     final stocked = <String, Set<String>>{};
-    final seenIds = <String, _StockLine>{};
-    for (final row in hub.stock) {
-      if (!_matchesBranch(row, hub.branchId, refs: hub.branches)) continue;
-      final key = _countId(row['product_id'] ?? row['productId']);
-      var variant = variantId(row);
-      final registered = variants[key];
-      if (variant.isEmpty && registered != null) {
-        final code = _countId(row['barcode'] ?? row['barCode']);
-        final match = code.isEmpty
-            ? registered.keys.singleOrNull
-            : registered.keys.where((id) {
-                final v = registered[id]!;
-                return _countId(v['barcode'] ?? v['barCode']) == code;
-              }).singleOrNull;
-        if (match != null) variant = match;
-      }
-      final fields = metadata(key, variant);
-      final line = _StockLine(
-        Product.fromApi({
-          ...fields,
-          ...row,
-          for (final e in fields.entries)
-            if (row[e.key] == null || row[e.key] == '') e.key: e.value,
-        }),
-      );
-      lines.add(line);
-      (stocked[key] ??= {}).add(variant);
-      final id =
-          row['stock_id'] ?? row['stockId'] ?? row['stockID'] ?? row['id'];
-      final normalized = _countId(id);
-      if (id == null || normalized.isEmpty) continue;
-      final previous = seenIds[normalized];
-      if (previous == null) {
-        ids[line] = id;
-        seenIds[normalized] = line;
-      } else {
-        // Ambiguous split balances cannot safely be posted as a full lot.
-        ids.remove(previous);
+    final placements = _CountShelves(hub, shelfData);
+    for (final balance in placements.stock) {
+      final split = placements.split(balance);
+      final lot = split.issue == null
+          ? _CountLot(
+              _countStockKey(balance)!,
+              _amount(balance['quantity']) ?? 0,
+            )
+          : null;
+      for (final row in split.rows) {
+        final key = _countId(row['product_id'] ?? row['productId']);
+        var variant = _countVariantId(row);
+        final registered = variants[key];
+        if (variant.isEmpty && registered != null) {
+          final code = _countId(row['barcode'] ?? row['barCode']);
+          final match = code.isEmpty
+              ? registered.keys.singleOrNull
+              : registered.keys.where((id) {
+                  final v = registered[id]!;
+                  return _countId(v['barcode'] ?? v['barCode']) == code;
+                }).singleOrNull;
+          if (match != null) variant = match;
+        }
+        final fields = metadata(key, variant);
+        final line = _StockLine(
+          Product.fromApi({
+            ...fields,
+            ...row,
+            if (variant.isNotEmpty) 'variant_id': variant,
+            for (final e in fields.entries)
+              if (row[e.key] == null || row[e.key] == '') e.key: e.value,
+          }),
+        );
+        lines.add(line);
+        (stocked[key] ??= {}).add(variant);
+        if (lot != null) {
+          lots[line] = lot;
+          lot.lines.add(line);
+        } else {
+          issues[line] = split.issue!;
+        }
       }
     }
     for (final key in products.keys) {
@@ -273,16 +282,55 @@ class _QuickCountState extends State<_QuickCount>
   _OperationsHub get hub => widget.hub;
   _CountBook get book => hub.book;
   final keys = <_StockLine, String>{};
-  late final inventory = _CountInventory(hub);
+  late final _CountInventory inventory;
+  bool loadingShelves = true, shelfFailed = false, needsShelves = false;
   List<_StockLine> get lines => inventory.lines;
   late final List<String> shelves;
+  final shelfNames = <String, String>{};
+  String scope(_StockLine line) {
+    final id = _countLocation(line);
+    return id.isNotEmpty ? 'location/$id' : line.address;
+  }
+
   String shelf = '';
   _CountFilter filter = _CountFilter.all;
   bool counted(_StockLine line) => book.entries.containsKey(keys[line]);
-  bool local(_StockLine line) => !inventory.ids.containsKey(line);
+  bool different(_StockLine line) {
+    final entry = book.entries[keys[line]];
+    return entry != null &&
+        (entry.value != line.qty || entry.expiry != line.expiry);
+  }
+
+  bool local(_StockLine line) => !inventory.lots.containsKey(line);
   @override
   void initState() {
     super.initState();
+    tabs.addListener(() {
+      if (tabs.index != 0 && focus.hasFocus) focus.unfocus();
+    });
+    _initialize();
+  }
+
+  Future<void> _initialize() async {
+    _ShelfData? data;
+    if (hub.stock.isNotEmpty) {
+      try {
+        data = await _loadShelfData(hub.api, hub.branchId, hub.branches);
+      } on Exception {
+        if (!mounted) return;
+        shelfFailed = true;
+        // Never discard a split draft on a temporary shelf-service outage.
+        if (book.hasShelfDraft) {
+          setState(() {
+            loadingShelves = false;
+            needsShelves = true;
+          });
+          return;
+        }
+      }
+    }
+    if (!mounted) return;
+    inventory = _CountInventory(hub, data);
     final occurrences = <String, int>{};
     for (final l in lines) {
       final row = l.product.apiStock;
@@ -299,14 +347,27 @@ class _QuickCountState extends State<_QuickCount>
         l.lot,
         l.expiry,
         if (local(l)) ...['local', l.product.barcode],
+        if (_countLocation(l).isNotEmpty || l.shelf.isNotEmpty) ...[
+          'shelf:',
+          _countLocation(l),
+          l.shelf,
+        ],
       ]);
       final n = occurrences.update(id, (n) => n + 1, ifAbsent: () => 1);
       keys[l] = '$id#$n';
     }
     book.restore(keys);
-    shelves =
-        lines.map((l) => l.address).where((s) => s.isNotEmpty).toSet().toList()
-          ..sort();
+    for (final line in lines) {
+      final key = scope(line);
+      if (key.isNotEmpty) shelfNames[key] = _countAddress(line);
+    }
+    shelves = shelfNames.keys.toList()
+      ..sort((a, b) => shelfNames[a]!.compareTo(shelfNames[b]!));
+    setState(() {
+      loadingShelves = false;
+      needsShelves = false;
+      shelfFailed = data == null && hub.stock.isNotEmpty;
+    });
     if (widget.missing)
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) request();
@@ -322,6 +383,7 @@ class _QuickCountState extends State<_QuickCount>
   }
 
   Future<void> request() async {
+    focus.unfocus();
     final result = await Navigator.push<_BoxRequest>(
       context,
       MaterialPageRoute(
@@ -332,7 +394,7 @@ class _QuickCountState extends State<_QuickCount>
           branch: hub.location,
           worker: hub.userName,
           query: search.text.trim(),
-          shelf: shelf,
+          shelf: shelfNames[shelf] ?? '',
         ),
       ),
     );
@@ -378,21 +440,95 @@ class _QuickCountState extends State<_QuickCount>
     return lines
         .where(
           (l) =>
-              (shelf.isEmpty || l.address == shelf) &&
+              (shelf.isEmpty || scope(l) == shelf) &&
               switch (filter) {
                 _CountFilter.all => true,
                 _CountFilter.pending => !counted(l),
                 _CountFilter.counted => counted(l),
                 _CountFilter.local => local(l),
+                _CountFilter.different => different(l),
               } &&
               terms.every(l.search.contains),
         )
         .toList();
   }
 
-  void submit(String value) {
+  Future<void> submit(String value) async {
+    final code = value.trim();
+    if (saving || code.isEmpty) return;
+    // A printed shelf QR contains the location ID. A product code instead
+    // narrows to matching placements and never picks the first shelf silently.
+    if (shelfNames.containsKey('location/$code') &&
+        !lines.any((l) => l.product.barcode == code)) {
+      setState(() {
+        shelf = 'location/$code';
+        filter = _CountFilter.all;
+        search.clear();
+      });
+      focus.requestFocus();
+      return;
+    }
     final results = matches();
-    if (value.trim().isNotEmpty && results.length == 1) count(results.single);
+    final exact = results.where((l) => l.product.barcode == code).toList();
+    final choices = exact.isEmpty ? results : exact;
+    if (choices.length == 1) {
+      await count(choices.single);
+      return;
+    }
+    if (choices.isEmpty || exact.isEmpty) return;
+    final selected = await showDialog<_StockLine>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 20),
+        title: const Text('Тавиур, лот сонгох'),
+        content: SizedBox(
+          width: 500,
+          height: math.min(390.0, choices.length * 115.0),
+          child: ListView.separated(
+            itemCount: choices.length,
+            separatorBuilder: (_, i) => const Divider(),
+            itemBuilder: (_, i) {
+              final line = choices[i];
+              return ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  _joinFields([
+                    _countAddress(line),
+                    '${_stockText(line.qty)} ш',
+                  ]),
+                  style: const TextStyle(
+                    color: aquaGlow,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                subtitle: Text(
+                  _joinFields([
+                    line.product.name,
+                    _countVariant(line),
+                    line.lot,
+                    line.invoice,
+                    line.expiry,
+                  ]),
+                ),
+                trailing: Icon(
+                  counted(line)
+                      ? Icons.check_circle_outline
+                      : Icons.chevron_right,
+                ),
+                onTap: () => Navigator.pop(ctx, line),
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Болих'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && selected != null) await count(selected);
   }
 
   Future<void> scan() async {
@@ -433,12 +569,12 @@ class _QuickCountState extends State<_QuickCount>
         l.product.name,
         l.product.reference,
         l.product.barcode,
-        l.variant,
+        _countVariant(l),
         l.lot,
         _invoiceNumber(l.product.apiStock ?? const {}),
         l.expiry,
         e.expiry,
-        l.address,
+        _countAddress(l),
         _stockText(l.qty),
         '${e.value}',
         _stockText(e.value - l.qty),
@@ -455,258 +591,605 @@ class _QuickCountState extends State<_QuickCount>
     }
   }
 
-  Widget countList() {
-    final results = matches();
-    final scoped = shelf.isEmpty
-        ? lines
-        : lines.where((l) => l.address == shelf);
-    final progress = scoped.where(counted).length;
-    final total = scoped.length;
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String>(
-                        isExpanded: true,
-                        value: shelf,
-                        items: [
-                          for (final s in ['', ...shelves])
-                            DropdownMenuItem(
-                              value: s,
-                              child: Text(
-                                s.isEmpty ? 'Бүх байршил' : s,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        ],
-                        onChanged: (v) => setState(() => shelf = v ?? ''),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Text(
-                    '$progress / $total тоолсон',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: _accent,
-                    ),
-                  ),
-                ],
+  Widget _progress(int total, int done, int different, bool wide) {
+    final ratio = total == 0 ? 0.0 : done / total;
+    // Progress describes the selected location. Typing a barcode or changing
+    // the queue filter should never make a shelf look complete.
+    Widget metric(
+      _CountFilter mode,
+      String label,
+      int value,
+      Color accent,
+      IconData icon,
+    ) {
+      final active = filter == mode;
+      return Expanded(
+        child: Semantics(
+          selected: active,
+          button: true,
+          child: InkWell(
+            key: ValueKey('count-${mode.name}'),
+            borderRadius: BorderRadius.circular(10),
+            onTap: () =>
+                setState(() => filter = active ? _CountFilter.all : mode),
+            child: Ink(
+              decoration: BoxDecoration(
+                color: active ? accent.withValues(alpha: .12) : null,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: active ? accent : Colors.transparent),
               ),
-              LinearProgressIndicator(
-                value: total == 0 ? 0 : progress / total,
-                borderRadius: BorderRadius.circular(8),
+              padding: EdgeInsets.symmetric(
+                horizontal: wide ? 16 : 4,
+                vertical: 8,
               ),
-              const SizedBox(height: 12),
-              Row(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Expanded(
-                    child: TextField(
-                      controller: search,
-                      focusNode: focus,
-                      onChanged: (_) => setState(() {}),
-                      onSubmitted: submit,
-                      textInputAction: TextInputAction.search,
-                      decoration: InputDecoration(
-                        hintText: 'Нэр, баркод, лот, нэхэмжлэх №',
-                        prefixIcon: const Icon(Icons.search),
-                        suffixIcon: search.text.isEmpty
-                            ? null
-                            : IconButton(
-                                tooltip: 'Хайлт арилгах',
-                                icon: const Icon(Icons.close),
-                                onPressed: () => setState(search.clear),
-                              ),
-                      ),
-                    ),
-                  ),
-                  if (cameraScanAvailable) ...[
-                    const SizedBox(width: 8),
-                    IconButton.filled(
-                      tooltip: 'Камераар уншуулах',
-                      icon: const Icon(Icons.qr_code_scanner),
-                      onPressed: scan,
-                    ),
+                  if (wide) ...[
+                    Icon(icon, size: 22, color: accent),
+                    const SizedBox(width: 12),
                   ],
+                  Flexible(
+                    child: Column(
+                      crossAxisAlignment: wide
+                          ? CrossAxisAlignment.start
+                          : CrossAxisAlignment.center,
+                      children: [
+                        Text(
+                          '$value',
+                          style: TextStyle(
+                            fontSize: wide ? 23 : 19,
+                            fontWeight: FontWeight.w700,
+                            color: accent,
+                            fontFeatures: const [
+                              ui.FontFeature.tabularFigures(),
+                            ],
+                          ),
+                        ),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            label,
+                            style: TextStyle(
+                              fontSize: wide ? 13 : 12,
+                              color: active ? accent : muted,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ],
               ),
-              Row(
-                children: [
-                  Expanded(
-                    child: PopupMenuButton<_CountFilter>(
-                      tooltip: 'Тооллогын шүүлт',
-                      initialValue: filter,
-                      onSelected: (v) => setState(() => filter = v),
-                      itemBuilder: (ctx) => [
-                        for (final option in _CountFilter.values)
-                          PopupMenuItem(
-                            value: option,
-                            child: Text(option.title),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [activeSurface, panelColor, panelColor],
+        ),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: _rule),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(wide ? 18 : 10, 5, wide ? 12 : 5, 5),
+          child: Row(
+            children: [
+              Expanded(
+                flex: 2,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          '${(ratio * 100).floor()}%',
+                          style: TextStyle(
+                            color: _accent,
+                            fontSize: wide ? 25 : 20,
+                            fontWeight: FontWeight.w800,
+                            fontFeatures: const [
+                              ui.FontFeature.tabularFigures(),
+                            ],
                           ),
-                      ],
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.filter_list,
-                              size: 18,
-                              color: _accent,
-                            ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                '${filter.title} · ${results.length}',
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  color: _accent,
-                                ),
+                        ),
+                        if (wide) ...[
+                          const SizedBox(width: 12),
+                          Flexible(
+                            child: Text(
+                              '$done / $total тоолсон',
+                              style: const TextStyle(
+                                color: ink,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
-                            const Icon(Icons.arrow_drop_down, size: 18),
-                          ],
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    LinearProgressIndicator(
+                      value: ratio,
+                      color: _accent,
+                      backgroundColor: lineColor,
+                      minHeight: 6,
+                      borderRadius: BorderRadius.circular(4),
+                      semanticsLabel: 'Тооллогын явц',
+                    ),
+                    if (!wide) ...[
+                      const SizedBox(height: 4),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          '$done / $total тоолсон',
+                          style: const TextStyle(
+                            color: ink,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
-                    ),
-                  ),
-                  TextButton.icon(
-                    icon: const Icon(Icons.add_a_photo_outlined, size: 19),
-                    label: const Text('Барааны хүсэлт'),
-                    onPressed: request,
-                  ),
-                ],
+                    ],
+                  ],
+                ),
+              ),
+              SizedBox(width: wide ? 20 : 10),
+              metric(
+                _CountFilter.pending,
+                'Үлдсэн',
+                total - done,
+                aquaGlow,
+                Icons.timelapse_rounded,
+              ),
+              metric(
+                _CountFilter.different,
+                'Зөрүүтэй',
+                different,
+                different == 0 ? muted : warningInk,
+                Icons.compare_arrows_rounded,
               ),
             ],
           ),
         ),
-        Expanded(
-          child: results.isEmpty
-              ? ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    const Text(
-                      'Бараа олдсонгүй.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 18,
+      ),
+    );
+  }
+
+  Widget _location() => DecoratedBox(
+    decoration: BoxDecoration(
+      color: inputSurface,
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(color: lineColor),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: Row(
+        children: [
+          const Icon(Icons.location_on_outlined, color: aquaGlow, size: 19),
+          const SizedBox(width: 7),
+          Expanded(
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<String>(
+                isExpanded: true,
+                value: shelf,
+                dropdownColor: deepSpaceMid,
+                borderRadius: BorderRadius.circular(12),
+                icon: const Icon(Icons.expand_more, size: 19, color: muted),
+                style: const TextStyle(
+                  color: ink,
+                  fontWeight: FontWeight.w500,
+                  fontSize: 14,
+                ),
+                items: [
+                  for (final s in ['', ...shelves])
+                    DropdownMenuItem(
+                      value: s,
+                      child: Text(
+                        s.isEmpty ? 'Бүх байршил' : shelfNames[s]!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    if (filter != _CountFilter.all)
-                      TextButton(
-                        onPressed: () =>
-                            setState(() => filter = _CountFilter.all),
-                        child: const Text('Бүх мөрийг харах'),
-                      )
-                    else
-                      const Text(
-                        'Хайрцгийн зургийг хавсаргаж хүсэлт илгээнэ үү.',
-                        textAlign: TextAlign.center,
-                      ),
-                    if (shelf.isNotEmpty)
-                      TextButton(
-                        onPressed: () => setState(() => shelf = ''),
-                        child: const Text('Бүх байршлаас хайх'),
-                      ),
-                  ],
-                )
-              : ListView.builder(
-                  key: ValueKey((search.text, shelf, filter)),
-                  keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 16),
-                  itemCount: results.length,
-                  itemBuilder: (_, i) {
-                    final l = results[i];
-                    return Card(
-                      shape: _panelShape,
-                      clipBehavior: Clip.antiAlias,
-                      child: ListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 4,
-                        ),
-                        title: Text(
-                          l.product.name,
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        subtitle: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (l.invoice.isNotEmpty)
-                              Text(
-                                'Нэхэмжлэх № ${l.invoice}',
-                                style: const TextStyle(
-                                  color: _accent,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            Text(
-                              _countDescription(
-                                l,
-                                expiry: book.entries[keys[l]]?.expiry,
-                                includeInvoice: false,
-                              ),
-                            ),
-                            if (local(l))
-                              Text(
-                                inventory.catalogOnly.contains(l)
-                                    ? 'Каталог · Үлдэгдэлтэй холбогдоогүй · Зөвхөн CSV'
-                                    : 'Үлдэгдлийн ID тодорхойгүй · Зөвхөн CSV',
-                                style: const TextStyle(
-                                  color: warningInk,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            if (book.entries[keys[l]] case final recorded?)
-                              Text(
-                                'Тоолсон ${recorded.value} ш',
-                                style: const TextStyle(
-                                  color: _accent,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                          ],
-                        ),
-                        trailing: Icon(
-                          counted(l)
-                              ? Icons.check_circle
-                              : Icons.add_circle_outline,
-                          color: _accent,
-                        ),
-                        onTap: () => count(l),
-                      ),
-                    );
-                  },
-                ),
+                ],
+                onChanged: (v) => setState(() => shelf = v ?? ''),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _search() => Row(
+    children: [
+      Expanded(
+        child: TextField(
+          controller: search,
+          focusNode: focus,
+          onChanged: (_) => setState(() {}),
+          onSubmitted: submit,
+          textInputAction: TextInputAction.search,
+          decoration: InputDecoration(
+            hintText: 'Нэр, баркод, лот, нэхэмжлэх №',
+            hintStyle: const TextStyle(color: muted, fontSize: 14),
+            contentPadding: const EdgeInsets.symmetric(
+              vertical: 13,
+              horizontal: 12,
+            ),
+            prefixIcon: const Icon(Icons.search_rounded, color: aquaGlow),
+            suffixIcon: search.text.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: 'Хайлт арилгах',
+                    icon: const Icon(Icons.close),
+                    onPressed: () {
+                      setState(search.clear);
+                      focus.requestFocus();
+                    },
+                  ),
+          ),
+        ),
+      ),
+      if (cameraScanAvailable) ...[
+        const SizedBox(width: 8),
+        IconButton.filled(
+          tooltip: 'Камераар уншуулах',
+          icon: const Icon(Icons.qr_code_scanner),
+          onPressed: scan,
+          constraints: const BoxConstraints.tightFor(width: 48, height: 48),
         ),
       ],
+    ],
+  );
+
+  Widget _filter(int length) => PopupMenuButton<_CountFilter>(
+    tooltip: 'Тооллогын шүүлт',
+    initialValue: filter,
+    onSelected: (v) => setState(() => filter = v),
+    itemBuilder: (ctx) => [
+      for (final option in _CountFilter.values)
+        PopupMenuItem(value: option, child: Text(option.title)),
+    ],
+    child: Container(
+      height: 46,
+      decoration: BoxDecoration(
+        color: filter == _CountFilter.all ? deepSpaceMid : activeSurface,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.filter_list, size: 18, color: _accent),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              '${filter.title} · $length',
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontWeight: FontWeight.w600,
+                color: _accent,
+                fontSize: 13,
+              ),
+            ),
+          ),
+          const Icon(Icons.arrow_drop_down, size: 18, color: _accent),
+        ],
+      ),
+    ),
+  );
+
+  bool get showActions =>
+      MediaQuery.viewInsetsOf(context).bottom == 0 &&
+      MediaQuery.sizeOf(context).height >= 430;
+  Widget _empty() => ListView(
+    padding: const EdgeInsets.all(18),
+    children: [
+      const Icon(Icons.manage_search_outlined, size: 32, color: muted),
+      const SizedBox(height: 6),
+      Text(
+        search.text.trim().isNotEmpty
+            ? 'Бараа олдсонгүй.'
+            : switch (filter) {
+                _CountFilter.different => 'Зөрүүтэй мөр алга.',
+                _CountFilter.pending => 'Тоолоогүй мөр алга.',
+                _CountFilter.counted => 'Тоолсон мөр алга.',
+                _ => 'Бараа олдсонгүй.',
+              },
+        textAlign: TextAlign.center,
+        style: const TextStyle(
+          fontWeight: FontWeight.bold,
+          fontSize: 17,
+          color: ink,
+        ),
+      ),
+      if (filter != _CountFilter.all)
+        TextButton(
+          onPressed: () => setState(() => filter = _CountFilter.all),
+          child: const Text('Бүх мөрийг харах'),
+        )
+      else
+        const Text(
+          'Хайрцгийн зургийг хавсаргаж хүсэлт илгээнэ үү.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: muted),
+        ),
+      if (!showActions)
+        TextButton.icon(
+          onPressed: saving ? null : request,
+          icon: const Icon(Icons.add_a_photo_outlined),
+          label: const Text('Барааны хүсэлт'),
+        ),
+      if (shelf.isNotEmpty)
+        TextButton(
+          onPressed: () => setState(() => shelf = ''),
+          child: const Text('Бүх байршлаас хайх'),
+        ),
+    ],
+  );
+
+  Widget _columns(
+    Widget product,
+    Widget location,
+    Widget invoice,
+    Widget state,
+  ) => Row(
+    children: [
+      Expanded(flex: 5, child: product),
+      const SizedBox(width: 12),
+      Expanded(flex: 3, child: location),
+      const SizedBox(width: 12),
+      Expanded(flex: 4, child: invoice),
+      const SizedBox(width: 12),
+      SizedBox(width: 135, child: state),
+    ],
+  );
+
+  Widget _countRow(_StockLine line, bool wide) {
+    final entry = book.entries[keys[line]];
+    final changed = different(line);
+    final color = entry == null
+        ? aquaGlow
+        : changed
+        ? warningInk
+        : _accent;
+    final expiry = entry?.expiry ?? line.expiry;
+    final details = _joinFields([
+      line.product.reference,
+      if (line.product.reference != line.product.barcode) line.product.barcode,
+      if (_countVariant(line) case final variant when variant.isNotEmpty)
+        'Хувилбар · $variant',
+    ]);
+    const sub = TextStyle(color: muted, fontSize: 13, height: 1.45);
+    final product = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          line.product.name,
+          style: const TextStyle(
+            color: ink,
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            height: 1.4,
+          ),
+        ),
+        if (details.isNotEmpty) Text(details, style: sub),
+      ],
+    );
+    final address = _joinFields([
+      _countAddress(line),
+      if (line.shelf.isNotEmpty) '${_stockText(line.qty)} ш',
+      if (line.lot.isNotEmpty) 'Лот ${line.lot}',
+    ]);
+    final invoice = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (line.invoice.isNotEmpty)
+          Text(
+            'Нэхэмжлэх № ${line.invoice}',
+            style: sub.copyWith(color: aquaGlow, fontWeight: FontWeight.w600),
+          ),
+        Text(
+          _expiryCaption(expiry),
+          style: sub.copyWith(
+            color: expiry != line.expiry ? warningInk : muted,
+          ),
+        ),
+      ],
+    );
+    final status = Row(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        if (entry != null || wide) ...[
+          Flexible(
+            child: Text(
+              entry == null ? 'Оруулах' : 'Тоолсон ${entry.value} ш',
+              textAlign: TextAlign.end,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: color,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+        ],
+        Icon(
+          entry == null
+              ? Icons.add_circle_outline
+              : changed
+              ? Icons.difference_outlined
+              : Icons.check_circle_outline,
+          color: color,
+          size: 21,
+        ),
+      ],
+    );
+    return InkWell(
+      onTap: saving ? null : () => count(line),
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: wide ? 18 : 12, vertical: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (wide)
+              _columns(
+                product,
+                Text(address.isEmpty ? '—' : address, style: sub),
+                invoice,
+                status,
+              )
+            else ...[
+              Row(
+                children: [
+                  Expanded(child: product),
+                  const SizedBox(width: 8),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 107),
+                    child: status,
+                  ),
+                ],
+              ),
+              if (address.isNotEmpty) Text(address, style: sub),
+              invoice,
+            ],
+            if (local(line))
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  inventory.catalogOnly.contains(line)
+                      ? 'Каталог · Үлдэгдэлтэй холбогдоогүй · Зөвхөн CSV'
+                      : '${inventory.issues[line]} · Зөвхөн CSV',
+                  style: const TextStyle(color: warningInk, fontSize: 12),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget countList() {
+    final results = matches();
+    final scoped = shelf.isEmpty
+        ? lines
+        : lines.where((line) => scope(line) == shelf).toList();
+    final done = shelf.isEmpty
+        ? book.entries.length
+        : scoped.where(counted).length;
+    final changed = book.entries.values
+        .where(
+          (e) => (shelf.isEmpty || scope(e.line) == shelf) && different(e.line),
+        )
+        .length;
+    return LayoutBuilder(
+      builder: (context, size) {
+        final wide = size.maxWidth >= 850;
+        final compact = size.maxHeight < 360;
+        final pad = wide ? 20.0 : 12.0;
+        return Padding(
+          padding: EdgeInsets.fromLTRB(pad, 10, pad, 10),
+          child: Column(
+            children: [
+              if (!compact) ...[
+                _progress(scoped.length, done, changed, wide),
+                const SizedBox(height: 10),
+              ],
+              if (wide)
+                Row(
+                  children: [
+                    Expanded(flex: 2, child: _search()),
+                    const SizedBox(width: 12),
+                    Expanded(child: _location()),
+                    const SizedBox(width: 12),
+                    SizedBox(width: 172, child: _filter(results.length)),
+                  ],
+                )
+              else ...[
+                _search(),
+                if (size.maxHeight >= 210) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(child: _location()),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        fit: FlexFit.loose,
+                        child: _filter(results.length),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+              const SizedBox(height: 10),
+              Expanded(
+                child: Material(
+                  color: panelColor,
+                  shape: _panelShape,
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    children: [
+                      if (wide && !compact)
+                        Container(
+                          color: deepSpaceMid,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 18,
+                            vertical: 12,
+                          ),
+                          child: DefaultTextStyle(
+                            style: const TextStyle(
+                              color: muted,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            child: _columns(
+                              const Text('Бараа / Баркод'),
+                              const Text('Байршил / Лот'),
+                              const Text('Нэхэмжлэх / Хугацаа'),
+                              const Text('Төлөв', textAlign: TextAlign.end),
+                            ),
+                          ),
+                        ),
+                      Expanded(
+                        child: results.isEmpty
+                            ? _empty()
+                            : ListView.separated(
+                                key: ValueKey((search.text, shelf, filter)),
+                                keyboardDismissBehavior:
+                                    ScrollViewKeyboardDismissBehavior.onDrag,
+                                itemCount: results.length,
+                                separatorBuilder: (_, i) =>
+                                    const Divider(height: 1, color: _rule),
+                                itemBuilder: (_, i) =>
+                                    _countRow(results[i], wide),
+                              ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
   bool saving = false;
   Future<void> submitReport() async {
     if (saving || book.entries.isEmpty) return;
-    final snapshot = Map.of(book.entries)..removeWhere((_, e) => local(e.line));
-    if (snapshot.isEmpty) return;
-    final rows = [
-      for (final e in snapshot.entries)
-        <String, dynamic>{
-          'stock_id': inventory.ids[e.value.line]!,
-          'expected': e.value.line.qty,
-          'counted': e.value.value,
-          if (e.value.expiry.isNotEmpty) 'expiration_date': e.value.expiry,
-          'at': e.value.at.toUtc().toIso8601String(),
-        },
-    ];
+    final report = _CountReport(inventory, book, keys);
+    if (report.rows.isEmpty) return;
+    final snapshot = report.snapshot;
+    final rows = report.rows;
     setState(() => saving = true);
     try {
       final reply = await hub.api.counts(hub.branchId, rows: rows);
@@ -737,41 +1220,117 @@ class _QuickCountState extends State<_QuickCount>
     context,
     MaterialPageRoute(builder: (_) => _CountHistory(hub)),
   );
+
   Widget review() {
+    final report = _CountReport(inventory, book, keys);
     final entries = book.entries.entries.toList().reversed.toList();
     final n = entries.length;
+    final changes = entries.where((e) => different(e.value.line)).length;
     final offline = entries.where((e) => local(e.value.line)).length;
-    if (n == 0) return const Center(child: Text('Хянах тооллого алга.'));
-    return Column(
-      children: [
-        if (offline > 0)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-            child: Text(
-              '$offline мөрийг зөвхөн CSV файлд хадгална. Админд илгээх ${n - offline} мөр байна.',
-              style: const TextStyle(color: warningInk),
-            ),
-          ),
-        Wrap(
-          alignment: WrapAlignment.end,
-          spacing: 8,
+    if (n == 0)
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            TextButton.icon(
-              icon: const Icon(Icons.download),
-              onPressed: export,
-              label: const Text('Тооллого CSV татах'),
-            ),
-
-            FilledButton.icon(
-              icon: const Icon(Icons.cloud_done_outlined),
-              label: Text(saving ? 'Хадгалж байна…' : 'Батлуулахаар илгээх'),
-              onPressed: saving || n == offline ? null : submitReport,
+            const Icon(Icons.fact_check_outlined, size: 34, color: muted),
+            const SizedBox(height: 10),
+            const Text('Хянах тооллого алга.'),
+            TextButton(
+              onPressed: () => tabs.animateTo(0),
+              child: const Text('Тооллого эхлүүлэх'),
             ),
           ],
         ),
-        Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.all(14),
+      );
+    return CustomScrollView(
+      slivers: [
+        SliverToBoxAdapter(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+                child: Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 14,
+                  children: [
+                    Text(
+                      'Бүх байршил · $n мөр',
+                      style: const TextStyle(
+                        color: ink,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      'Таарсан · ${n - changes}',
+                      style: const TextStyle(
+                        color: _accent,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      'Зөрүүтэй · $changes',
+                      style: TextStyle(
+                        color: changes > 0 ? warningInk : muted,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (report.held.isNotEmpty || report.merged > 0)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+                  child: Text(
+                    _joinFields([
+                      if (report.held.isNotEmpty)
+                        '${report.held.length} мөр ноорогт үлдэнэ',
+                      if (report.merged > 0)
+                        '${report.merged} лотын тавиуруудыг нэгтгэнэ',
+                      if (offline == 0)
+                        'Админд илгээх ${report.rows.length} мөр',
+                    ]),
+                    style: TextStyle(
+                      color: report.held.isNotEmpty ? warningInk : aquaGlow,
+                    ),
+                  ),
+                ),
+              if (offline > 0)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 6,
+                  ),
+                  child: Text(
+                    '$offline мөрийг зөвхөн CSV файлд хадгална. Админд илгээх ${report.rows.length} мөр байна.',
+                    style: const TextStyle(color: warningInk),
+                  ),
+                ),
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                children: [
+                  TextButton.icon(
+                    icon: const Icon(Icons.download),
+                    onPressed: export,
+                    label: const Text('Тооллого CSV татах'),
+                  ),
+                  FilledButton.icon(
+                    icon: const Icon(Icons.cloud_done_outlined),
+                    label: Text(
+                      saving ? 'Хадгалж байна…' : 'Батлуулахаар илгээх',
+                    ),
+                    onPressed: saving || report.rows.isEmpty
+                        ? null
+                        : submitReport,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.all(14),
+          sliver: SliverList.builder(
             itemCount: n,
             itemBuilder: (_, i) {
               final e = entries[i];
@@ -789,6 +1348,14 @@ class _QuickCountState extends State<_QuickCount>
                         '${l.product.name} · ${_countDescription(l, expiry: e.value.expiry)}',
                         style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
+                      if (report.held[l] case final reason?)
+                        Text(
+                          reason,
+                          style: const TextStyle(
+                            color: warningInk,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                       if (local(l))
                         const Text(
                           'Зөвхөн CSV',
@@ -803,7 +1370,7 @@ class _QuickCountState extends State<_QuickCount>
                       Text(
                         'Систем ${_stockText(expected)} · Тоолсон $actual · Зөрүү ${_stockText(actual - expected)}',
                         style: TextStyle(
-                          color: actual == expected ? _accent : warningInk,
+                          color: different(l) ? warningInk : _accent,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -835,6 +1402,94 @@ class _QuickCountState extends State<_QuickCount>
     );
   }
 
+  String get draftInfo => shelfFailed
+      ? 'Тавиур ачаалагдсангүй. Агуулахын нийт үлдэгдэл харагдаж байна.'
+      : book.invalidated > 0
+      ? 'Үлдэгдэл өөрчлөгдсөн ${book.invalidated} мөрийг дахин тоолно уу.'
+      : book.persistent
+      ? 'Ноорог энэ төхөөрөмжид хадгалагдана.'
+      : 'Ноорог энэ цонхонд түр хадгалагдана.';
+
+  Widget _actions() => LayoutBuilder(
+    builder: (context, space) {
+      final wide = space.maxWidth >= 850;
+      final actions = Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          if (wide)
+            Expanded(
+              child: Row(
+                children: [
+                  Icon(
+                    book.invalidated > 0
+                        ? Icons.info_outline_rounded
+                        : Icons.save_outlined,
+                    size: 17,
+                    color: book.invalidated > 0 || shelfFailed
+                        ? warningInk
+                        : muted,
+                  ),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      draftInfo,
+                      style: TextStyle(
+                        color: book.invalidated > 0 || shelfFailed
+                            ? warningInk
+                            : muted,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          Flexible(
+            fit: FlexFit.loose,
+            flex: wide ? 0 : 1,
+            child: TextButton.icon(
+              icon: const Icon(Icons.shelves, size: 18),
+              onPressed: saving
+                  ? null
+                  : () => hub.shelves(context, count: true),
+              label: const FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text('Тавиурын тооллого'),
+              ),
+            ),
+          ),
+          if (wide) const SizedBox(width: 12),
+          Flexible(
+            fit: FlexFit.loose,
+            flex: wide ? 0 : 1,
+            child: TextButton.icon(
+              icon: const Icon(Icons.add_a_photo_outlined, size: 18),
+              onPressed: saving ? null : request,
+              style: TextButton.styleFrom(foregroundColor: aquaGlow),
+              label: const FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text('Барааны хүсэлт'),
+              ),
+            ),
+          ),
+        ],
+      );
+      return Padding(
+        padding: EdgeInsets.fromLTRB(wide ? 20 : 6, 5, wide ? 20 : 6, 0),
+        child: Column(
+          children: [
+            if (!wide && (book.invalidated > 0 || shelfFailed))
+              Text(
+                draftInfo,
+                style: const TextStyle(color: warningInk, fontSize: 12),
+              ),
+            actions,
+          ],
+        ),
+      );
+    },
+  );
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -858,11 +1513,17 @@ class _QuickCountState extends State<_QuickCount>
         ),
         Padding(
           padding: const EdgeInsets.only(right: 12),
-          child: const _SessionBadge(),
+          child: Tooltip(message: draftInfo, child: const _SessionBadge()),
         ),
       ],
       bottom: TabBar(
         controller: tabs,
+        unselectedLabelColor: muted,
+        labelColor: _accent,
+        indicatorColor: _accent,
+        dividerColor: _rule,
+        indicatorSize: TabBarIndicatorSize.tab,
+        labelStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
         labelPadding: EdgeInsets.zero,
         tabs: [
           const Tab(text: 'Тоолох'),
@@ -871,55 +1532,52 @@ class _QuickCountState extends State<_QuickCount>
         ],
       ),
     ),
-    body: SafeArea(
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 800),
-          child: Column(
-            children: [
-              if (MediaQuery.viewInsetsOf(context).bottom == 0)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          book.invalidated > 0
-                              ? 'Үлдэгдэл өөрчлөгдсөн ${book.invalidated} мөрийг дахин тоолно уу.'
-                              : book.persistent
-                              ? 'Ноорог энэ төхөөрөмжид хадгалагдана.'
-                              : 'Ноорог энэ цонхонд түр хадгалагдана.',
-                          style: TextStyle(
-                            color: book.invalidated > 0 ? warningInk : _subtle,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ),
-                      TextButton.icon(
-                        icon: const Icon(Icons.shelves, size: 18),
-                        onPressed: saving
-                            ? null
-                            : () => hub.shelves(context, count: true),
-                        label: const Text('Тавиурын тооллого'),
-                      ),
-                    ],
+    body: loadingShelves
+        ? const Center(child: _BusyBar('Тавиурын үлдэгдэл ачаалж байна…'))
+        : needsShelves
+        ? Center(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'Тавиурын мэдээлэл ирсэнгүй. Өмнөх тооллогын ноорог хадгалагдсан.',
+                    textAlign: TextAlign.center,
                   ),
-                ),
-              Expanded(
-                child: TabBarView(
-                  controller: tabs,
+                  TextButton(
+                    onPressed: () {
+                      setState(() => loadingShelves = true);
+                      _initialize();
+                    },
+                    child: const Text('Дахин оролдох'),
+                  ),
+                ],
+              ),
+            ),
+          )
+        : SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1216),
+                child: Column(
                   children: [
-                    countList(),
-                    review(),
-                    _RequestList(requests: book.requests, onAdd: request),
+                    if (showActions) _actions(),
+                    Expanded(
+                      child: TabBarView(
+                        controller: tabs,
+                        children: [
+                          countList(),
+                          review(),
+                          _RequestList(requests: book.requests, onAdd: request),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),
-            ],
+            ),
           ),
-        ),
-      ),
-    ),
   );
 }
 
@@ -932,12 +1590,12 @@ String _countDescription(
   final invoice = _invoiceNumber(l.product.apiStock ?? const {});
   return [
     l.product.reference,
-    l.variant,
-    if ((l.product.apiStock?['weight'] ?? '').toString().isNotEmpty)
-      '${l.product.apiStock!['weight']}',
+    if (_countVariant(l) case final variant when variant.isNotEmpty)
+      'Хувилбар · $variant',
     l.lot,
     if (includeInvoice && invoice.isNotEmpty) 'Нэхэмжлэх № $invoice',
-    l.address,
+    _countAddress(l),
+    if (l.shelf.isNotEmpty) 'Систем ${_stockText(l.qty)} ш',
     if (l.product.reference != l.product.barcode) l.product.barcode,
     if (includeExpiry) _expiryCaption(expiry ?? l.expiry),
   ].where((s) => s.isNotEmpty).join(' · ');
@@ -1012,6 +1670,16 @@ class _CountQuantityState extends State<_CountQuantity> {
   late final amount = TextEditingController(
     text: widget.previous?.value.toString(),
   );
+  @override
+  void initState() {
+    super.initState();
+    // A new physical reading replaces the existing one, even with a USB keypad.
+    amount.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: amount.text.length,
+    );
+  }
+
   late String? expiry = widget.previous?.expiry ?? widget.line.expiry;
   String? error;
   @override
@@ -1022,7 +1690,7 @@ class _CountQuantityState extends State<_CountQuantity> {
 
   void step(int delta) {
     final n = int.tryParse(amount.text) ?? 0;
-    amount.text = (n + delta).clamp(0, 999999999).toString();
+    amount.text = delta == 0 ? '0' : (n + delta).clamp(0, 999999999).toString();
     setState(() => error = null);
   }
 
@@ -1044,9 +1712,20 @@ class _CountQuantityState extends State<_CountQuantity> {
   Widget build(BuildContext context) => AlertDialog(
     insetPadding: const EdgeInsets.all(12),
     scrollable: true,
-    title: Text(
-      widget.line.product.name,
-      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+    title: Row(
+      children: [
+        Expanded(
+          child: Text(
+            widget.line.product.name,
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+          ),
+        ),
+        IconButton(
+          tooltip: 'Хаах',
+          icon: const Icon(Icons.close_rounded),
+          onPressed: () => Navigator.pop(context),
+        ),
+      ],
     ),
     content: SizedBox(
       width: 360,
@@ -1063,7 +1742,13 @@ class _CountQuantityState extends State<_CountQuantity> {
             ),
           if (_countDescription(widget.line, includeExpiry: false)
               case final details when details.isNotEmpty) ...[
-            Text(details),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                details,
+                style: const TextStyle(color: muted, fontSize: 14, height: 1.4),
+              ),
+            ),
             const SizedBox(height: 18),
           ],
           Row(
@@ -1079,6 +1764,9 @@ class _CountQuantityState extends State<_CountQuantity> {
                   controller: amount,
                   autofocus: true,
                   keyboardType: TextInputType.number,
+                  onChanged: (_) {
+                    if (error != null) setState(() => error = null);
+                  },
                   textAlign: TextAlign.center,
                   onSubmitted: (_) => save(true),
                   style: const TextStyle(
@@ -1098,7 +1786,11 @@ class _CountQuantityState extends State<_CountQuantity> {
           ),
           if (error != null)
             Text(error!, style: const TextStyle(color: errorInk)),
-          const SizedBox(height: 18),
+          TextButton.icon(
+            onPressed: () => step(0),
+            icon: const Icon(Icons.exposure_zero_rounded, size: 18),
+            label: const Text('Үлдэгдэлгүйг тэмдэглэх'),
+          ),
           _CountExpiryField(
             initial: widget.previous?.expiry ?? widget.line.expiry,
             onChanged: (date) => setState(() => expiry = date),

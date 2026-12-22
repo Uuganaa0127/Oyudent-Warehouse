@@ -1,8 +1,8 @@
-import {$,api,busy,esc,getForm,modal,notice,popup,state} from './common.js';
+import {$,api,busy,esc,getForm,modal,notice,popup,resultLink,state} from './common.js';
 import {mountInstaller,pcMode,warehouseOrigin} from './pc.js';
 import {mountBrand} from './brand.js';
 import {glossary} from './library.js';
-import {insideBrowser,pickSource,spellingIssue} from './source.js';
+import {googleURL,insideBrowser,pickSource,spellingIssue} from './source.js';
 import {cropPhoto} from './crop.js';
 import {detectPack} from './pack.js';
 import {findProducts} from './search.js';
@@ -45,26 +45,41 @@ async function savedPhoto(photo){
   return photoData(new File([blob],photo.file,{type:blob.type}));
 }
 
-async function research(url,title,page){
+async function research(url,title,page,back){
   popup('Барааны мэдээлэл','<p>Барааны мэдээлэл, зураг авч байна…</p>');
+  const progress=$('#modal p');
+  const current=()=>progress.isConnected&&modal.open;
   const product=await api('readProduct',{url,page});
+  if(!current())return;
   const facts={title:(product.title||title||'').slice(0,160),url:product.url,brand:product.brand||'',...pageFacts(product)};
+  const warnings=[];
   let photos=[];
-  try{photos=(await api('getPhotos',{url:facts.url,scan:product.scan})).photos}catch(e){notice(e.message)}
+  try{photos=(await api('getPhotos',{url:facts.url,scan:product.scan})).photos}catch(e){warnings.push(e.message)}
+  if(!current())return;
   if(product.scan){
     try{
       const details=await api('onlineDetails',{url:facts.url,scan:product.scan});
       for(const k of ['title','source','brand','ref','barcode','packaging','dimensions']){
         if(details.data[k])facts[k]=details.data[k];
       }
-    }catch(e){notice(e.message)}
+    }catch(e){warnings.push(e.message)}
   }
-  popup('Барааны мэдээлэл','<h3>'+esc(facts.title)+'</h3><p>'+esc(facts.source)+'</p>'+
-    '<div class="row">'+photos.map((p,i)=>'<label><input type="radio" name="photo" value="'+i+'"><img width="74" height="74" alt="" src="/photos/'+esc(p.file)+'"></label>').join('')+'</div>'+
-    '<button class="primary" id="applyProduct">Маягтад оруулах</button>');
+  if(!current())return;
+  const fields=[['Брэнд',facts.brand],['REF',facts.ref],['Баркод',facts.barcode],['Савлагаа',facts.packaging],['Хэмжээ',facts.dimensions]];
+  popup('Барааны мэдээлэл',`<div class="ps-review">
+    <h3>${esc(facts.title)}</h3>${resultLink(facts.url)}
+    <dl>${fields.filter(([,v])=>v).map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+esc(v)+'</dd></div>').join('')}</dl>
+    <p>${esc(facts.source)}</p>
+    ${photos.length?`<fieldset><legend>Зураг сонгох</legend><div class="row"><label><input type="radio" name="photo" checked value="">Зураггүй</label>
+    ${photos.map((p,i)=>'<label><input type="radio" name="photo" value="'+i+'"><img width="74" height="74" alt="Зураг '+(i+1)+'" src="/photos/'+esc(p.file)+'"></label>').join('')}</div></fieldset>`:''}
+    ${warnings.map(text=>'<small>'+esc(text)+'</small>').join('')}
+    <div class="row"><button id="searchAgain" type="button">Буцах</button>
+    <button class="primary" id="applyProduct">Маягтад оруулах</button></div></div>`);
+  $('#searchAgain').onclick=back;
   $('#applyProduct').onclick=e=>busy(e.currentTarget,'Ачаалж байна…',async()=>{
     const choice=$('input[name="photo"]:checked');
-    if(choice)Object.assign(facts,await savedPhoto(photos[Number(choice.value)]));
+    if(choice?.value)Object.assign(facts,await savedPhoto(photos[Number(choice.value)]));
+    if(!e.target.isConnected||!modal.open)return;
     finish(facts);
   });
 }
@@ -76,9 +91,18 @@ async function run(tool,input){
   document.body.dataset.internet=pc().internet?'on':'off';
   document.body.dataset.ai=pc().ai?'on':'off';
   if(['brand','spell','search'].includes(tool)&&!pc().internet)throw Error('Вэб хайлт унтраалттай байна.');
-  const search=(url,title,page)=>research(url,title,page).catch(e=>popup('Хайлт','<p>'+esc(e.message)+'</p>'));
+  let filters={query:input.query||input.title||input.url||'',ref:input.ref,brand:input.brand,size:input.dimensions,packaging:input.packaging};
+  const back=()=>findProducts(search,filters);
+  const search=(url,title,page,values)=>{
+    if(values)filters=values;
+    return research(url,title,page,back).catch(e=>{
+      if(!modal.open)return;
+      popup('Хайлт','<p>'+esc(e.message)+'</p><button id="searchAgain">Хайлт руу буцах</button>');
+      $('#searchAgain').onclick=back;
+    });
+  };
   switch(tool){
-    case 'learning':return showLearning({refresh,modelHelp,pc:pc()});
+    case 'learning':return showLearning({refresh,modelHelp,pc:pc(),folder:data.folder});
     case 'terms':return glossary();
     case 'export':return showExport(data);
     case 'model':
@@ -86,8 +110,13 @@ async function run(tool,input){
       modelHelp();return refreshModel();
     case 'brand':return mountBrand({enabled:true,refresh,initial:data.batch,
       find:term=>findProducts(search,{query:term}),useLink:url=>search(url,''),
+      recover:async term=>{
+        const page=await pickSource(googleURL(term));
+        if(page)return search(page.url,page.title,page);
+        notice('Нийлүүлэгчийн бүтээгдэхүүний холбоосыг хуулж оруулна уу.');
+      },
       openProduct:id=>finish({id})});
-    case 'search':return findProducts(search,{query:input.title||input.url||'',ref:input.ref});
+    case 'search':return back();
     case 'spell':{
       if(!input.text?.trim()||input.text.length>1200)throw Error('Монгол тайлбарыг 1–1200 тэмдэгтээр оруулна уу.');
       const field=document.createElement('textarea');

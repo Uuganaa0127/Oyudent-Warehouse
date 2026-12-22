@@ -382,3 +382,232 @@ String _displayApiDate(dynamic value) {
       .replaceFirst('T', ' ')
       .substring(0, text.length > 16 ? 16 : text.length);
 }
+
+/// All four actions remain visible on a narrow screen. A status dot and
+/// explicit on/off label distinguish the device model from web access.
+class _ProductActions extends StatelessWidget {
+  const _ProductActions({
+    required this.prefs,
+    required this.approved,
+    required this.onTap,
+  });
+  final _Row prefs;
+  final int approved;
+  final ValueChanged<String> onTap;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final compact = box.maxWidth < 615;
+      final mini = box.maxWidth < 430;
+      Widget action(
+        String key,
+        String label,
+        IconData icon,
+        Color color, {
+        String? status,
+        bool? enabled,
+      }) {
+        final tint = enabled == false ? muted : color;
+        final badge = Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Icon(icon, size: compact ? 19 : 21, color: tint),
+            if (enabled != null)
+              Positioned(
+                right: -3,
+                top: -2,
+                child: Container(
+                  width: 9,
+                  height: 9,
+                  decoration: BoxDecoration(
+                    color: enabled ? color : lineColor,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: panelColor),
+                  ),
+                ),
+              ),
+          ],
+        );
+        return Expanded(
+          child: Tooltip(
+            message: status == null ? label : '$label · $status',
+            child: InkWell(
+              key: ValueKey('product-$key'),
+              onTap: () => onTap(key),
+              borderRadius: BorderRadius.circular(10),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  vertical: compact ? 8 : 11,
+                  horizontal: mini ? 1 : 6,
+                ),
+                child: Flex(
+                  direction: compact ? Axis.vertical : Axis.horizontal,
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    badge,
+                    SizedBox(width: compact ? 0 : 10, height: compact ? 5 : 0),
+                    Flexible(
+                      fit: FlexFit.loose,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: compact
+                            ? CrossAxisAlignment.center
+                            : CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: ink,
+                              fontSize: mini ? 11.5 : 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          if (status != null)
+                            Text(
+                              status,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: mini ? 10.5 : 11.5,
+                                color: tint,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
+      final ai = prefs['ai'] == true, web = prefs['internet'] == true;
+      return Container(
+        margin: const EdgeInsets.only(top: 10, bottom: 2),
+        decoration: BoxDecoration(
+          color: panelColor,
+          border: Border.all(color: lineColor),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          children: [
+            action(
+              'settings',
+              'PC AI',
+              Icons.memory_rounded,
+              green,
+              enabled: ai,
+              status: ai ? 'Асаалттай' : 'Унтраалттай',
+            ),
+            const _ToolSeparator(),
+            action(
+              'search',
+              'Вэб хайлт',
+              Icons.travel_explore,
+              aquaGlow,
+              enabled: web,
+              status: web ? 'Асаалттай' : 'Унтраалттай',
+            ),
+            const _ToolSeparator(),
+            action(
+              'learning',
+              'AI сургалт',
+              Icons.school_outlined,
+              violet,
+              status: mini ? 'Засвар' : 'Засвар ба түүх',
+            ),
+            const _ToolSeparator(),
+            action(
+              'export',
+              'Экспорт',
+              Icons.file_download_outlined,
+              green,
+              status: mini ? '$approved жишээ' : '$approved баталсан жишээ',
+            ),
+          ],
+        ),
+      );
+    },
+  );
+}
+
+class _ToolSeparator extends StatelessWidget {
+  const _ToolSeparator();
+  @override
+  Widget build(BuildContext context) => const SizedBox(
+    height: 28,
+    child: VerticalDivider(width: 1, color: lineColor),
+  );
+}
+
+class _ProductEmpty extends StatelessWidget {
+  const _ProductEmpty({
+    required this.query,
+    required this.offline,
+    required this.allowWeb,
+    required this.onSearch,
+  });
+  final String query;
+  final bool offline, allowWeb;
+  final VoidCallback onSearch;
+  @override
+  Widget build(BuildContext context) => Center(
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: activeSurface,
+              border: Border.all(color: green.withValues(alpha: .28)),
+            ),
+            child: Icon(
+              query.isEmpty ? Icons.inventory_2_outlined : Icons.search_off,
+              size: 32,
+              color: green,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            query.isNotEmpty
+                ? 'Тохирох бараа олдсонгүй.'
+                : offline
+                ? 'Хадгалсан ноорог алга.'
+                : 'Энэ шүүлтэд тохирох бараа алга.',
+            style: const TextStyle(
+              color: ink,
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+            ),
+            textAlign: TextAlign.center,
+          ),
+          if (query.isEmpty && offline) ...[
+            const SizedBox(height: 7),
+            const Text(
+              'Бараа нэмэх товчоор эхэлнэ үү. Зураг эсвэл эх бичвэр ашиглаж болно.',
+              style: TextStyle(color: muted, fontSize: 13),
+              textAlign: TextAlign.center,
+            ),
+          ],
+          if (allowWeb && query.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            OutlinedButton.icon(
+              onPressed: onSearch,
+              icon: const Icon(Icons.travel_explore, size: 18),
+              label: const Text('Вэбээс хайх'),
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
+}

@@ -9,7 +9,9 @@ A Windows desktop and web app for Тойм, Агуулах, Бараа, Орло
 - Use **Бараа нэмэх → Зураг, бичвэрээс бөглөх** or edit a product. Read a label with Windows OCR, paste the source text or select an image or text from a PDF. Check the suggested name, REF, packaging, barcode and translation before saving. The existing **Орлого** flow handles receiving.
 - **Ноорог хадгалах** saves a local draft. **Бараа хадгалах** registers the product and variants after review. When offline, choose **Бараа · Офлайн ажиллах** at sign-in. After login, select the correct branch and use **Барааны хэрэгслүүд → Офлайн ноорог оруулах** to explicitly open an unassigned draft.
 - **CSV тооллого** on the offline page reads a branch stock export on this PC. Save the draft or download the differences before closing it. CSV counts never post changes to live stock.
-- Use **Барааны хэрэгслүүд** for file import, glossary, training, corrections and export by brand. **Сургалт ба засвар** supports transferring approved data and models by folder.
+- The PC toolbar in **Бараа** has **PC AI**, **Вэб хайлт**, **AI сургалт** and **Экспорт**. Use **Вэб хайлт** to research a product online, check the source and apply the result to the current form. Turning on PC AI alone does not search websites. Other tools include file import and the glossary.
+- Edit **Монгол тайлбар** and **Англи тайлбар** together. For older APIs with one description field the app writes labeled MN and EN sections. Existing descriptions stay untouched if neither text changes.
+- To save a training example, add the source text, Mongolian name and both descriptions. Review the text, select **AI сургалтад батлах**, then save the draft or product. Editing the text clears that selection for another review. **AI сургалт** shows learning and corrections. **Экспорт** offers reviewed records by brand, including JSONL for training. Approval and export work with PC AI off. Saving examples does not train or replace the model by itself.
 - **Энэ компьютерын AI** and **Вэб хайлт ба таталт** under **AI ба холболт** are independent switches. Both default to off. The server checks the NVIDIA driver at startup. Supported GeForce RTX families are 3060–3090, 4060–4090 and 5060–5090, including their Ti, SUPER and Laptop versions. The card determines eligibility. Actual free memory, runtime, driver and installed model determine which workloads work. PCs without a supported GPU can still use manual tools.
 - For translation, enable PC AI on a compatible PC. Connect local Unsloth Studio, or on Windows x64 enable Вэб хайлт ба таталт, select **Set up Qwen3**, choose 4B (2.5 GB) or 8B (5.03 GB) and confirm the model and runtime download. Choose 4B first on an 8 GB card. Turn Вэб хайлт ба таталт off after setup to use the installed translator offline. Optional training requires Unsloth, suitable GPU memory and the correct training base. Cache that base first for offline training.
 - Local product tools are available on the host PC. Supplier research and downloads require the web switch. Live Warehouse API requests, update checks and optional Kimi invoice and box recognition use separate settings.
@@ -17,7 +19,7 @@ A Windows desktop and web app for Тойм, Агуулах, Бараа, Орло
 
 ## Windows desktop
 
-Close the previous launcher with **Stop and exit** before opening the 1.5.0 x64 EXE. It opens a resizable Windows application window with an embedded Microsoft Edge WebView2 control. Warehouse starts its own loopback service on port 8781. No browser tab is needed. Close the window and confirm to exit. Reopening the same build while it is running brings the window to the front.
+Close the previous launcher with **Stop and exit** before opening the 1.6.0 x64 EXE. It opens a resizable Windows application window with an embedded Microsoft Edge WebView2 control. Warehouse starts its own loopback service on port 8781. No browser tab is needed. Close the window and confirm to exit. Reopening the same build while it is running brings the window to the front.
 
 Install the [Microsoft WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) if the runtime is missing. The package includes the loader. Data stays under `%LOCALAPPDATA%/Oyudent/Warehouse`. The desktop profile is separate from browser storage. Finish or export any unsent browser drafts before switching. Local box requests are shared only by clients connected to the same warehouse server.
 
@@ -37,8 +39,8 @@ Set `version: X.Y.Z+N` in `pubspec.yaml`. Increase N for every build and X.Y.Z f
     node --test tools/test_pc_count.cjs
     flutter test --dart-define=WAREHOUSE_INBOX=true --dart-define=WAREHOUSE_PC=true
     flutter build web --no-web-resources-cdn --dart-define=WAREHOUSE_INBOX=true --dart-define=WAREHOUSE_PC=true
-    python3 tools/windows/build.py python-3.14.11-embed-amd64.zip webview.nupkg node-v24.24.0-win-x64.zip build/Oyudent-Warehouse-1.5.0-Windows-x64.exe
-    python3 tools/windows/check.py build/Oyudent-Warehouse-1.5.0-Windows-x64.exe
+    python3 tools/windows/build.py python-3.14.11-embed-amd64.zip webview.nupkg node-v24.24.0-win-x64.zip build/Oyudent-Warehouse-1.6.0-Windows-x64.exe
+    python3 tools/windows/check.py build/Oyudent-Warehouse-1.6.0-Windows-x64.exe
 
 The package check compares Windows version resources with the embedded web build and tests the bundled server on loopback. Before publishing, run the EXE on Windows x64. Check sign-in, maximize, minimize, restore, a second launch, CSV download and exit. Confirm the server shuts down with the window. No step here publishes files or tags.
 
@@ -76,9 +78,9 @@ Use **Нэхэмжлэх** on **Тойм** or open **Орлого**. Pick **Ор
 
 ## Compare Oyudent and Centech
 
-Open **Салбар харьцуулах** on the dashboard. The comparison is read-only. Use **Үлдэгдэл** to search both inventories and expand a product to see the lots and locations behind its totals. **Агуулах** lists warehouse locations by branch. **Шилжүүлэг** shows transfers whose direction can be established between these two companies. Search by product, lot, invoice or direction.
+Open **Салбар харьцуулах** on the dashboard. The comparison is read-only. Use **Үлдэгдэл** to search both inventories and expand a product to see the lots and locations behind its totals. **Агуулах** lists warehouse locations by branch. Open **Шилжүүлэг** and select **Нэхэмжлэх** to see transfer invoices or **Бараа** to see their product lines. Filter by direction, then search by invoice, product, barcode or lot. Select an invoice to see its products. The transfer report is the primary source. Where it has no matching records, the app checks confirmed interbranch orders in shipping or delivered status. Orders with no verifiable direction are excluded.
 
-The signed-in view uses the account’s branch references, available stock, warehouse references and internal transfer report. A dash means a branch was unavailable. Zero means the branch loaded but had no available units for that row. Unassigned locations are only shown when the branch stock identifies them. Select a transfer invoice to see its product lines.
+The signed-in view uses the account’s branch references, available stock, warehouse references and internal transfer report. A dash means a branch was unavailable. Zero means the branch loaded but had no available units for that row. Unassigned locations are only shown when the branch stock identifies them. A missing linked invoice number or unavailable product detail is shown as missing.
 
 ## Scan a label
 
@@ -106,6 +108,8 @@ Counts include branch lots and registered catalog variants without balances. The
 
 Choose **Тооллого** in navigation or **Тоолох** on the dashboard after signing in. Select a location and search or scan a code. A unique match opens the quantity entry on scan or Enter. Choose the correct lot when there are several matches. Enter the physical count, including zero for an empty shelf. Press Enter or **Хадгалаад үргэлжлүүлэх** for the next item. Check **Зөрүү хянах** to compare the count with the branch stock snapshot.
 
+Each line in **Тооллого** identifies the current variant, lot, shelf and known shelf balance. If one barcode matches multiple shelves, scan a shelf QR or choose the shelf and lot. Count each separately. The draft and CSV keep each shelf’s result. For a split lot the quick report sends one total for the stock ID after all placements have counts, the shelf balances match the branch snapshot and the counted dates agree. Missing counts and inconsistent data stay in review. Use **Тавиурын тооллого** to correct how quantities are distributed between shelves.
+
 Confirm or change **Дуусах огноо** in the count dialog. The original date and counted date are preserved separately in draft review and CSV. A nonempty counted date is sent as `expiration_date` to `/warehouse/counts`. The server must store and return it for submitted history. Counting does not directly edit a receipt.
 
 Drafts are separate for each user and branch. Reopening a count after refreshing live stock discards changed rows for recounting. **Тооллого CSV татах** exports the current draft. **Батлуулахаар илгээх** sends the report to admin-back. Only confirmed submissions clear the draft. Use **Миний тооллогууд** to see status and rejection reasons. Virtual zero-stock rows without a receipt are excluded. Use receiving to establish a new lot.
@@ -118,6 +122,12 @@ Deploy admin-back first, then Admin and Warehouse. The backend installs `invento
 2. Tap **Админд илгээх**. The server verifies your account and branch, saves the pictures and returns a request number. A failed send keeps the form available for retry. The app tries to read barcodes locally. When Kimi is enabled, the worker sends the pictures to Kimi and fills the draft in the background. Values entered by the counter take priority.
 3. Signed-in admins receive a badge and in-app alert. The bell checks every 15 seconds for the current branch. Tap **Маягт бэлэн** to open the photos and prefilled registration form. When recognition is unavailable, the photos and entered details remain available for manual review or **AI-аар унших**.
 4. Check the product, barcode, category and manufacturer. Select **Бараа хадгалах** to register. LOT and expiry remain in the request for receiving. If registration is interrupted, verify the actual catalogue before closing or reopening a claimed request. Other authorized admins can resolve an abandoned claim after 30 minutes.
+
+### Requests from POS
+
+In Oyudent POS 1.0.16 or later, choose the branch in **Борлуулалт** and select **Хүсэлт илгээх** beside search or under an empty result. The cashier can send one to four JPG or PNG box photos (20 MB combined), with an optional LOT and shelf. The same branch inbox and approval flow handle these requests. Neither stock nor the current sale changes when a request is sent.
+
+The desktop POS expects Warehouse on the same PC at `http://127.0.0.1:8781`. For different computers, build POS with `--dart-define=WAREHOUSE_ORIGIN=https://<trusted-warehouse-host>` and configure the shared Warehouse server below. Only use your own trusted host because it receives the Oyudent login token and product photos.
 
 ### Shared inbox setup
 

@@ -17,6 +17,7 @@ import 'package:flutter/foundation.dart' show compute, kIsWeb;
 
 import 'services/invoice_excel.dart';
 import 'services/product_tools.dart';
+import 'services/product_descriptions.dart';
 import 'services/pc_stub.dart'
     if (dart.library.js_interop) 'services/pc_web.dart';
 import 'services/box_photos_stub.dart'
@@ -59,6 +60,7 @@ part 'ui/shipment_pricing.dart';
 part 'ui/warehouse_dashboard.dart';
 part 'ui/branch_overview.dart';
 part 'ui/warehouse_count.dart';
+part 'ui/count_shelves.dart';
 part 'ui/count_review.dart';
 part 'ui/box_request.dart';
 part 'ui/box_inbox.dart';
