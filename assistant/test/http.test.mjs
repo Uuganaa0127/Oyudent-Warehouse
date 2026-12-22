@@ -18,11 +18,11 @@ for(const mode of ['watch','warehouse']){
    const origin='http://127.0.0.1:'+server.address().port;
    const load=async()=>await(await fetch(origin+'/api/state')).json();
    const snapshot=await load();assert.ok(snapshot.token);
-   for(const file of ['/','/style.css','/common.js','/app.js','/brand.js','/brand.css','/review.css','/gallery.js','/quality.js','/library.js','/variants.js','/variants.css','/pc.js','/pc.css','/gallery.css','/library.css']){
+   for(const file of ['/','/style.css','/common.js','/app.js','/brand.js','/brand.css','/review.css','/crop.js','/quality.js','/library.js','/label-data.js','/crop.css','/pc.js','/pc.css','/library.css']){
      const res=await fetch(origin+file);assert.equal(res.status,200);
      const body=await res.text();assert.ok(!body.includes('@MODE@'));assert.ok(body.length>300);
    }
-   for(const file of ['/Products.json','/receiving.js','/receiving.css'])assert.equal((await fetch(origin+file)).status,404);
+   for(const file of ['/Products.json','/receiving.js','/receiving.css','/variants.js','/gallery.js','/paste.js','/label-reader.js'])assert.equal((await fetch(origin+file)).status,404);
    const post=(body,site=origin,key=snapshot.token)=>fetch(origin+'/api',{method:'POST',headers:{'Content-Type':'application/json',origin:site,'X-Local-Token':key},body:JSON.stringify(body)});
    assert.equal((await post({action:'export'},'https://other.example')).status,403);
    assert.equal((await post({action:'export'},origin,'')).status,403);

@@ -149,14 +149,7 @@ test('Variant controls keep codes as text, escape photo and barcode labels and f
   globalThis.document={querySelector:()=>null};
   globalThis.window={addEventListener(){}};
   try{
-    const {variantMarkup,searchCatalog}=await import('../public/variants.js');
     const {queue}=await import('../public/library.js');
-    const row=variantMarkup({...draft.variants[0],weight:'"><script>bad()</script>'},0,2);
-    assert.match(row,/name="barcode"/);
-    assert.match(row,/value="000127"/);
-    assert.doesNotMatch(row,/<script>/);
-    assert.match(row,/data-variant="photoFile"/);
-    assert.equal(searchCatalog([{...draft,name:draft.title}],'ceramic 000128').length,1);
     assert.equal(queue([draft],{query:'A2 000128'}).visible.length,1);
     assert.equal(queue([draft],{query:'A3'}).visible.length,0);
   }finally{

@@ -219,7 +219,7 @@ class _WarehouseLayout extends StatelessWidget {
     final compare = TextButton.icon(
       key: const ValueKey('compare-branches'),
       icon: const Icon(Icons.compare_arrows_rounded, size: 21),
-      label: const Text('Oyudent ↔ Centech'),
+      label: const Text('Салбар харьцуулах'),
       style: TextButton.styleFrom(
         foregroundColor: _accent,
         backgroundColor: _softGreen,
@@ -276,15 +276,6 @@ class _WarehouseLayout extends StatelessWidget {
                           compare,
                           const SizedBox(width: 14),
                         ],
-                        if (wide)
-                          const Padding(
-                            padding: EdgeInsets.only(right: 10),
-                            child: Icon(
-                              Icons.storefront_outlined,
-                              size: 20,
-                              color: _accent,
-                            ),
-                          ),
                         ...actions,
                       ],
                     ),
@@ -370,6 +361,7 @@ class _StockLine {
     date = _warehouseExpiry(row);
     days = date == null ? null : _daysUntil(date!);
     variant = [
+      row['variant_name'] ?? row['variantName'],
       row['color_name'],
       row['size_name'],
       row['unit_name'],
@@ -1021,6 +1013,7 @@ class _StockDashboardState extends State<_StockDashboard> {
       child: Row(
         children: [
           Expanded(flex: 5, child: columnTitle('Бараа / SKU', _StockSort.name)),
+          const Expanded(flex: 3, child: Text('Нэхэмжлэх №')),
           const Expanded(flex: 2, child: Text('Байршил')),
           const Expanded(flex: 2, child: Text('Лот')),
           Expanded(
@@ -1102,9 +1095,9 @@ class _StockDashboardState extends State<_StockDashboard> {
             color: _navy,
           ),
         ),
-        if (l.invoice.isNotEmpty)
+        if (!wide)
           Text(
-            'Нэхэмжлэх № ${l.invoice}',
+            'Нэхэмжлэх № ${l.invoice.isEmpty ? '—' : l.invoice}',
             style: const TextStyle(color: _accent, fontSize: 12),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -1161,6 +1154,17 @@ class _StockDashboardState extends State<_StockDashboard> {
               ? Row(
                   children: [
                     Expanded(flex: 5, child: description),
+                    Expanded(
+                      flex: 3,
+                      child: Text(
+                        'Нэхэмжлэх № ${l.invoice.isEmpty ? '—' : l.invoice}',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13,
+                          color: l.invoice.isEmpty ? muted : green,
+                        ),
+                      ),
+                    ),
                     Expanded(
                       flex: 2,
                       child: Text(

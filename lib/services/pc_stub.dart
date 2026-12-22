@@ -1,3 +1,4 @@
-// The packaged Windows host embeds the web build. Native mobile builds have no PC service.
 bool get pcAvailable => false;
-Future<String?> openPC(bool signedIn) async => null;
+Future<String?> productTool(String branch, String tool, String payload) async =>
+    null;
+void openOfflineCount() {}

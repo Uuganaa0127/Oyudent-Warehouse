@@ -10,68 +10,13 @@ export function pcMode(value){
  };
 }
 
-export function mountPC({host,initial,save,changed,notice}){
- const body=host.ownerDocument.body;
- host.innerHTML=`
-   <div class="pc-switches">
-     <button type="button" role="switch" id="pcAI" aria-describedby="pcHardware" aria-label="Local AI" disabled>PC AI</button>
-     <button type="button" role="switch" id="pcInternet" aria-describedby="pcNetwork" aria-label="Internet" disabled>Интернэт</button>
-   </div>
-   <div class="pc-status" aria-live="polite">
-     <strong id="pcGPU"></strong>
-     <span id="pcNetwork"></span>
-     <span id="pcHardware"></span>
-   </div>`;
- const find=id=>host.querySelector('#'+id);
- const controls={ai:find('pcAI'),internet:find('pcInternet')};
- let mode=pcMode(initial),pending=false;
- function paint(){
-   for(const [key,button] of Object.entries(controls)){
-     body.dataset[key]=mode[key]?'on':'off';
-     button.setAttribute('aria-checked',String(mode[key]));
-     button.disabled=pending||(key==='ai'&&!mode.eligible);
-   }
-   host.setAttribute('aria-busy',String(pending));
-   find('pcGPU').textContent=mode.gpu;
-   find('pcHardware').textContent=mode.reason||(mode.ai?'AI энэ компьютер дээр ажиллана.':'AI унтраалттай.');
-   find('pcNetwork').textContent=mode.internet?'Вэб хайлт зөвшөөрсөн':'Зөвхөн энэ компьютер';
- }
- for(const [key,button] of Object.entries(controls)){
-   button.onclick=async()=>{
-     if(button.disabled||pending)return;
-     pending=true;
-     paint();
-     try{
-       const updated=await save({ai:mode.ai,internet:mode.internet,[key]:!mode[key]});
-       if(!host.isConnected)return;
-       mode=pcMode(updated);
-       changed(updated);
-     }catch(error){
-       notice(error.message);
-     }finally{
-       pending=false;
-       if(host.isConnected)paint();
-     }
-   };
- }
- paint();
-}
-
-// Only a loopback Warehouse parent should receive a saved record reference.
+// Only a loopback Warehouse page qualifies as a desktop parent.
 export function warehouseOrigin(referrer){
  try{
    const url=new URL(referrer);
    if(['http:','https:'].includes(url.protocol)&&['localhost','127.0.0.1','[::1]'].includes(url.hostname)&&!url.username&&!url.password)return url.origin;
  }catch{}
  return '';
-}
-
-export function useInWarehouse({record,dirty,referrer=document.referrer,frame=window}){
- if(!record?.id||dirty||frame.parent===frame)return false;
- const origin=warehouseOrigin(referrer);
- if(!origin)return false;
- frame.parent.postMessage({type:'oyudent-product-draft',id:record.id},origin);
- return true;
 }
 
 // Installation is an explicit action. Enabling either switch never downloads files.

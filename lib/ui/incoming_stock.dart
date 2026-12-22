@@ -27,7 +27,7 @@ Future<List<Map<String, dynamic>>> _incomingStocks(
   Duration limit = const Duration(seconds: 30),
 }) async {
   final result = await api.get(
-    '/order/get-available-stocks?branch_id=${Uri.encodeQueryComponent(branch)}',
+    '/order/get-available-stocks?no_paginate=1&branch_id=${Uri.encodeQueryComponent(branch)}',
     limit: limit,
   );
   if (result['data'] is! List && result['items'] is! List)
@@ -38,17 +38,48 @@ Future<List<Map<String, dynamic>>> _incomingStocks(
   final rows = _asMapList(result);
   // Legacy get-available-stocks omits the branch on every row. Only
   // inherit the requested branch for that single-scope response shape.
-  final scoped = rows.any(
-    (r) =>
-        _matchesBranch(r, branch, refs: refs) ||
-        !_matchesBranch(r, branch, refs: refs, allowUnscoped: true),
-  );
-  final stock = [
-    for (final row in rows)
-      if (_matchesBranch(row, branch, refs: refs, allowUnscoped: !scoped) &&
-          !(_orderInvoiceId(row) == '' && (_amount(row['quantity']) ?? 0) == 0))
-        <String, dynamic>{...row, 'branch_id': branch},
-  ];
+  final inherit =
+      rows.every(
+        (r) => _matchesBranch(r, branch, refs: refs, allowUnscoped: true),
+      ) &&
+      (_matchesBranch(result, branch, refs: refs) ||
+          !rows.any((r) => _matchesBranch(r, branch, refs: refs)));
+  final stock = <_Row>[];
+  for (final row in rows) {
+    if (!_matchesBranch(row, branch, refs: refs, allowUnscoped: inherit))
+      continue;
+    final stockId = row['stock_id'] ?? row['stockId'];
+    final qty = row['quantity'] ?? row['qty'];
+    // The order endpoint may include synthetic zero-balance products with a
+    // null receipt UUID. A real stock ID, including a zero balance, is kept.
+    if (_orderInvoiceId(row) == '' &&
+        (_amount(qty) ?? 0) == 0 &&
+        _linkedId([stockId]) == null)
+      continue;
+    stock.add({
+      ...row,
+      'branch_id': branch,
+      if (stockId != null) 'stock_id': stockId,
+      if (qty != null) 'quantity': qty,
+      if (row['product_id'] == null && row['productId'] != null)
+        'product_id': row['productId'],
+      if (row['variant_id'] == null)
+        'variant_id':
+            row['product_variant_id'] ??
+            row['variantId'] ??
+            row['productVariantId'],
+      if (row['warehouse_id'] == null && row['warehouseId'] != null)
+        'warehouse_id': row['warehouseId'],
+      if (row['warehouse_name'] == null && row['warehouseName'] != null)
+        'warehouse_name': row['warehouseName'],
+      if (row['barcode'] == null && row['barCode'] != null)
+        'barcode': row['barCode'],
+      if (row['product_name'] == null && row['productName'] != null)
+        'product_name': row['productName'],
+      if (row['expiration_date'] == null && row['expirationDate'] != null)
+        'expiration_date': row['expirationDate'],
+    });
+  }
   return includeNumbers
       ? await _withReceiptNumbers(api, branch, refs, stock)
       : stock;

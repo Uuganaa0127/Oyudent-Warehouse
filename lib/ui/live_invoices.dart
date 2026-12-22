@@ -16,27 +16,38 @@ String _invoiceDate(_Row row) =>
 
 // The database ID is used for lookups only. A blank heading can still
 // have a printed number in its embedded invoice or an alternate API field.
-String _invoiceNumber(Map row) {
+String _invoiceNumber(Map row, {bool header = false}) {
   const keys = [
     'invoice_number',
     'invoiceNumber',
     'invoice_no',
     'invoiceNo',
+    'invoice_num',
+    'invoiceNum',
     'in_invoice_number',
     'inInvoiceNumber',
     'in_invoice_no',
     'inInvoiceNo',
+    'in_invoice_num',
+    'inInvoiceNum',
     'out_invoice_number',
     'outInvoiceNumber',
     'out_invoice_no',
     'outInvoiceNo',
+    'out_invoice_num',
+    'outInvoiceNum',
   ];
   String read(Map source, List<String> fields) {
     for (final key in fields) {
       final value = source[key];
       if (value is! String && value is! num) continue;
       final text = value.toString().trim();
-      if (text.isNotEmpty && text.toLowerCase() != 'null') return text;
+      if (text.isNotEmpty &&
+          text.toLowerCase() != 'null' &&
+          text != '-' &&
+          text != '—' &&
+          text != _emptyId)
+        return text;
     }
     return '';
   }
@@ -55,11 +66,11 @@ String _invoiceNumber(Map row) {
     if (doc is! Map) continue;
     final number = read(
       doc,
-      key == 'order' ? keys : const [...keys, 'number', 'no'],
+      key == 'order' && !header ? keys : const [...keys, 'number', 'no'],
     );
     if (number.isNotEmpty) return number;
   }
-  return '';
+  return header ? read(row, const ['number', 'no']) : '';
 }
 
 const _noInvoiceNumber = 'Нэхэмжлэхийн дугаар байхгүй';
@@ -85,10 +96,10 @@ bool _lineBelongsToInvoice(
 }) {
   final keys = outgoing
       ? const ['order_id', 'orderId', 'out_invoice_id', 'outInvoiceId']
-      : const ['in_invoice_id', 'inInvoiceId', 'invoice_id', 'invoiceId'];
+      : _receiptIdFields;
   final docs = outgoing
       ? const ['order', 'out_invoice', 'outInvoice']
-      : const ['invoice', 'in_invoice', 'inInvoice'];
+      : _receiptFields;
   final ids = [
     for (final key in keys) row[key],
     for (final key in docs)
@@ -96,8 +107,8 @@ bool _lineBelongsToInvoice(
   ];
   bool linked = false;
   for (final value in ids) {
-    final ref = value?.toString().trim() ?? '';
-    if (ref.isEmpty) continue;
+    final ref = _linkedId([value]);
+    if (ref == null) continue;
     if (ref != id) return false;
     linked = true;
   }
@@ -125,9 +136,10 @@ Future<_Row> _orderAtBranch(
       ids.any((key) => key.toString() != id)) {
     throw const FormatException('Баримтын мэдээлэл зөрүүтэй байна.');
   }
-  final number = _invoiceNumber(order);
+  final number = _invoiceNumber(order, header: true);
   return {
     ...order,
+    if (number.isNotEmpty) 'invoice_number': number,
     'items': [
       for (final item in _asMapList(order['items']))
         if (_lineBelongsToInvoice(item, branch, id, outgoing: true, refs: refs))
@@ -154,17 +166,17 @@ Future<List<_Row>> _invoiceLines(
   final data = await api.get(
     '/in-invoice/stock-detail/list?no_paginate=1&in_invoice_id=${Uri.encodeQueryComponent(id)}&branch_id=${Uri.encodeQueryComponent(branch)}',
   );
-  return _asMapList(data)
-      .where(
-        (item) => _lineBelongsToInvoice(
-          item,
-          branch,
-          id,
-          outgoing: false,
-          refs: refs,
-        ),
-      )
-      .toList();
+  if (!_matchesBranch(data, branch, refs: refs, allowUnscoped: true)) return [];
+  final lines = _asMapList(data);
+  // Legacy replies omit all receipt links. In a mixed reply, branch
+  // membership alone does not identify which receipt an item belongs to.
+  final linked = lines.any((r) => (_orderInvoiceId(r) ?? '').isNotEmpty);
+  return [
+    for (final line in lines)
+      if ((!linked || _orderInvoiceId(line) == id) &&
+          _lineBelongsToInvoice(line, branch, id, outgoing: false, refs: refs))
+        line,
+  ];
 }
 
 class _Valuation {
@@ -187,6 +199,48 @@ class _Valuation {
     known += other.known;
     missing += other.missing;
   }
+}
+
+// A shelf assignment's own ID is not necessarily a stock ID.
+String? _stockRowId(_Row row) => _linkedId([
+  row['stock_id'],
+  row['stockId'],
+  row['stockID'],
+  if (!row.containsKey('location_id') &&
+      !row.containsKey('locationId') &&
+      !row.containsKey('movement_id') &&
+      !row.containsKey('movementId'))
+    row['id'],
+]);
+
+bool _sameStockFields(_Row stock, _Row detail) {
+  String? variant(_Row r) => _linkedId([
+    r['variant_id'],
+    r['product_variant_id'],
+    r['variantId'],
+    r['productVariantId'],
+  ]);
+  for (final pair in [
+    (
+      stock['product_id'] ?? stock['productId'],
+      detail['product_id'] ?? detail['productId'],
+    ),
+    (
+      stock['warehouse_id'] ?? stock['warehouseId'],
+      detail['warehouse_id'] ?? detail['warehouseId'],
+    ),
+    (variant(stock), variant(detail)),
+    (_orderInvoiceId(stock), _orderInvoiceId(detail)),
+    (_invoiceNumber(stock), _invoiceNumber(detail)),
+    (_stockLot(stock), _stockLot(detail)),
+    (_lotExpiry(stock), _lotExpiry(detail)),
+  ]) {
+    if ((pair.$1 ?? '').toString().isNotEmpty &&
+        (pair.$2 ?? '').toString().isNotEmpty &&
+        '${pair.$1}' != '${pair.$2}')
+      return false;
+  }
+  return true;
 }
 
 // Only use acquisition costs. A receipt can have several lots of one variant.
@@ -221,7 +275,7 @@ Future<_Valuation> _stockValue(
     );
     for (final r in _asMapList(data)) {
       if (!_atBranch(r, branch, refs: refs)) continue;
-      if (r['id'] != null) (byId['${r['id']}'] ??= []).add(r);
+      if (_stockRowId(r) case final id?) (byId[id] ??= []).add(r);
       if ((_orderInvoiceId(r) ?? '').toString().isNotEmpty)
         (byReceipt[key(r)] ??= []).add(r);
     }
@@ -230,31 +284,11 @@ Future<_Valuation> _stockValue(
     return result;
   }
   for (final row in need) {
-    final id = row['stock_id'] ?? row['id'];
+    final id = _stockRowId(row);
     final candidates =
-        (id == null ? null : byId['$id']) ??
-        byReceipt[key(row)] ??
-        const <_Row>[];
+        (id == null ? null : byId[id]) ?? byReceipt[key(row)] ?? const <_Row>[];
     final costs = candidates
-        .where((r) {
-          for (final pair in [
-            (row['product_id'], r['product_id']),
-            (row['warehouse_id'], r['warehouse_id']),
-            (
-              row['variant_id'] ?? row['product_variant_id'],
-              r['variant_id'] ?? r['product_variant_id'],
-            ),
-            (_orderInvoiceId(row), _orderInvoiceId(r)),
-            (_stockLot(row), _stockLot(r)),
-            (row['expiration_date'], r['expiration_date']),
-          ]) {
-            if ((pair.$1 ?? '').toString().isNotEmpty &&
-                (pair.$2 ?? '').toString().isNotEmpty &&
-                '${pair.$1}' != '${pair.$2}')
-              return false;
-          }
-          return true;
-        })
+        .where((r) => _sameStockFields(row, r))
         .map((r) => _amount(r['unit_cost']))
         .toSet();
     result.add(

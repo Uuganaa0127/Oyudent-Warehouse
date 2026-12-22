@@ -286,7 +286,14 @@ class _LoginPageState extends State<LoginPage> {
                   if (pcAvailable)
                     Center(
                       child: TextButton.icon(
-                        onPressed: loginBusy ? null : () => openPC(false),
+                        onPressed: loginBusy
+                            ? null
+                            : () => Navigator.push<void>(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const _OfflineProducts(),
+                                ),
+                              ),
                         icon: const Icon(Icons.offline_bolt_outlined, size: 18),
                         label: const Text('Бараа · Офлайн ажиллах'),
                       ),

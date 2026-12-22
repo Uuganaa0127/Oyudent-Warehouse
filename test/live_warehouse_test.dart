@@ -89,7 +89,8 @@ void main() {
           await back();
           expect(find.text('0 / 3 тоолсон'), findsOneWidget);
           await back();
-          await tap('Oyudent ↔ Centech');
+          await t.tap(find.byKey(const ValueKey('compare-branches')));
+          await t.pumpAndSettle();
           expect(find.text('₮2,400'), findsOneWidget);
           expect(find.text('₮8,000'), findsOneWidget);
           await tap('Шилжүүлэг');

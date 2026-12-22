@@ -93,7 +93,7 @@ with TemporaryDirectory() as tmp:
             state=json.load(response)
             assert state["pc"]["ai"] is False and state["pc"]["internet"] is False
             assert not state["records"]
-        for name in ("pc.js","pc.css","app.js","variants.js"):
+        for name in ("pc.js","pc.css","app.js","label-data.js"):
             with urllib.request.urlopen(origin+"/"+name,timeout=5) as response:
                 assert "frame-ancestors "+address in response.headers["Content-Security-Policy"]
                 assert response.read() == (root/"assistant/public"/("warehouse.js" if name=="app.js" else name)).read_bytes()

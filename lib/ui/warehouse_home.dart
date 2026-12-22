@@ -63,6 +63,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
       busy = true;
       issue = null;
       branch = selected ?? branch;
+      refreshAfterShelves = false;
       groups = [];
       stockRows = [];
       catalog = [];
@@ -79,40 +80,22 @@ class _WarehouseHomeState extends State<WarehouseHome> {
         );
       }
       final id = branch ?? locations.firstOrNull?['id']?.toString();
-      branch = id;
-      if (id == null) {
-        setState(() => busy = false);
-        return;
-      }
+      setState(() {
+        branch = id;
+        if (id == null) busy = false;
+      });
+      if (id == null) return;
       final (catalogResult, stock) = await (
-        api
-            .get(
-              '/product/list?no_paginate=1&sort=-created_at,-id&branch_id=${Uri.encodeQueryComponent(id)}',
-            )
-            .catchError(
-              (_) => <String, dynamic>{'data': [], 'unavailable': true},
-            ),
+        _branchCatalog(api, id, locations),
         _incomingStocks(api, id, refs: locations, includeNumbers: true),
       ).wait;
-      if (!mounted || version != revision) return;
-      final products = _asMapList(catalogResult)
-          .where(
-            (p) => _matchesBranch(p, id, refs: locations, allowUnscoped: true),
-          )
-          .map((p) => _catalogMetadata(p, id, locations))
-          .toList();
+      if (!mounted || version != revision || branch != id) return;
       setState(() {
-        refreshAfterShelves = false;
-        catalog = products;
-        stockRows = stock;
-        groups = _ProductGroup.byProduct(_mergeWarehouseStock(products, stock));
+        catalog = catalogResult.products;
+        _applyStock(stock);
         busy = false;
       });
-      if (catalogResult['unavailable'] == true && mounted)
-        _notice(
-          context,
-          'Каталог ачаалагдсангүй. Зөвхөн үлдэгдэлтэй барааг харуулж байна.',
-        );
+      if (catalogResult.warning case final warning?) _notice(context, warning);
     } catch (e) {
       final failure = e is ParallelWaitError
           ? e.errors.toString()
@@ -123,6 +106,11 @@ class _WarehouseHomeState extends State<WarehouseHome> {
           busy = false;
         });
     }
+  }
+
+  void _applyStock(List<_Row> stock) {
+    stockRows = stock;
+    groups = _ProductGroup.byProduct(_mergeWarehouseStock(catalog, stock));
   }
 
   String branchName(Map<String, dynamic> b) =>
@@ -142,15 +130,22 @@ class _WarehouseHomeState extends State<WarehouseHome> {
     ),
     products: [for (final g in groups) ...g.lines],
     stock: stockRows,
+    catalog: catalog,
     branches: branches,
     branchId: branch!,
-
     userName: widget.userName,
   );
 
   Widget page() {
-    if (tab == 2) return _ReferencePage(apiToken: widget.token);
     if (busy) return const Center(child: CircularProgressIndicator());
+    if (tab == 2 && branch != null)
+      return _ReferencePage(
+        key: ValueKey(branch),
+        apiToken: widget.token,
+        branch: branch!,
+        branches: branches,
+      );
+    final pageVersion = revision;
     if (tab == 6 && branch != null)
       return ShelfPage(
         key: ValueKey(branch),
@@ -158,7 +153,10 @@ class _WarehouseHomeState extends State<WarehouseHome> {
         branch: branch!,
         branches: branches,
         embedded: true,
-        onChanged: () => refreshAfterShelves = true,
+        stock: stockRows,
+        onChanged: () {
+          if (mounted && pageVersion == revision) refreshAfterShelves = true;
+        },
         onInvoice: () async {
           final saved = await Navigator.push<_IncomingReceipt>(
             context,
@@ -191,7 +189,11 @@ class _WarehouseHomeState extends State<WarehouseHome> {
     if (tab == 4)
       return _StockDashboard(
         key: ValueKey(branch),
-        rows: [for (final group in groups) ...group.lines],
+        rows: [
+          for (final group in groups)
+            for (final line in group.lines)
+              if (line.apiStock?['catalog_only'] != true) line,
+        ],
         location: branchName(
           branches.firstWhere((b) => b['id'].toString() == branch),
         ),
@@ -230,13 +232,9 @@ class _WarehouseHomeState extends State<WarehouseHome> {
         initialBranchId: branch,
         onReload: load,
         onStock: (id, stock) {
-          if (id != branch) return false;
-          setState(() {
-            stockRows = stock;
-            groups = _ProductGroup.byProduct(
-              _mergeWarehouseStock(catalog, stock),
-            );
-          });
+          if (!mounted || busy || pageVersion != revision || id != branch)
+            return false;
+          setState(() => _applyStock(stock));
           return true;
         },
       );
@@ -344,11 +342,53 @@ class _WarehouseHomeState extends State<WarehouseHome> {
             reload: load,
           ),
         if (branches.isNotEmpty)
-          SizedBox(
-            width: wide ? 210 : (OyudentApi.inboxEnabled ? 106 : 130),
+          Container(
+            width: wide ? 208 : (OyudentApi.inboxEnabled ? 112 : 132),
+            height: 42,
+            margin: const EdgeInsets.symmetric(horizontal: 4),
+            padding: EdgeInsets.symmetric(horizontal: wide ? 12 : 7),
+            decoration: BoxDecoration(
+              color: activeSurface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xffb6dfcf)),
+            ),
             child: DropdownButtonHideUnderline(
               child: DropdownButton<String>(
                 isExpanded: true,
+                hint: const Text('Салбар'),
+                borderRadius: BorderRadius.circular(12),
+                icon: const Icon(
+                  Icons.expand_more_rounded,
+                  color: green,
+                  size: 20,
+                ),
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  fontSize: wide ? 15 : 13,
+                  fontWeight: FontWeight.w600,
+                  color: green,
+                ),
+                selectedItemBuilder: (context) => [
+                  for (final b in branches)
+                    Row(
+                      children: [
+                        if (wide) ...[
+                          const Icon(
+                            Icons.storefront_outlined,
+                            size: 19,
+                            color: green,
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        Expanded(
+                          child: Text(
+                            branchName(b),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                ],
                 value: branches.any((b) => b['id'].toString() == branch)
                     ? branch
                     : null,
@@ -362,14 +402,12 @@ class _WarehouseHomeState extends State<WarehouseHome> {
                       ),
                     ),
                 ],
-                onChanged: busy
-                    ? null
-                    : (v) {
-                        if (v != null && v != branch) {
-                          ScaffoldMessenger.of(context).clearSnackBars();
-                          load(selected: v);
-                        }
-                      },
+                onChanged: (v) {
+                  if (v != null && v != branch) {
+                    ScaffoldMessenger.of(context).clearSnackBars();
+                    load(selected: v);
+                  }
+                },
               ),
             ),
           ),

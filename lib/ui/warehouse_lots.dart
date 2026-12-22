@@ -64,7 +64,7 @@ List<Widget> _expiryWidgets(
               [
                 if (_stockLot(r).isNotEmpty) _stockLot(r),
                 if (r['warehouse_name'] != null) r['warehouse_name'],
-                if (_invoiceNumber(r).isNotEmpty) '№ ${_invoiceNumber(r)}',
+                if (_invoiceNumber(r).isNotEmpty) 'Нэхэмжлэх № ${_invoiceNumber(r)}',
                 '${r['quantity']} ш',
               ].join(' · '),
               if (firstUsable) 'Эхэлж олгох лот',
@@ -147,7 +147,7 @@ class _TraceViewState extends State<_TraceView> {
             hub.location,
             _stockCaption(row),
             row['warehouse_name'],
-            if (number.isNotEmpty) '№ $number',
+            if (number.isNotEmpty) 'Нэхэмжлэх № $number',
             '${row['quantity']} ш',
           ]),
         );

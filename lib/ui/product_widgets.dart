@@ -176,12 +176,8 @@ class _StockOptionsState extends State<_StockOptions> {
 class _ProductImage extends StatelessWidget {
   final String? imageUrl;
   final String emoji;
-  final double radius;
-  const _ProductImage({
-    required this.imageUrl,
-    required this.emoji,
-    this.radius = 9,
-  });
+  static const double radius = 9;
+  const _ProductImage({required this.imageUrl, required this.emoji});
 
   @override
   Widget build(BuildContext context) => ClipRRect(
@@ -203,135 +199,181 @@ class _ProductImage extends StatelessWidget {
 class _InventoryHeader extends StatelessWidget {
   const _InventoryHeader();
   @override
-  Widget build(BuildContext context) => const Padding(
-    padding: EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-    child: Row(
-      children: [
-        Expanded(flex: 4, child: Text('БАРАА', style: _tableHead)),
-        Expanded(flex: 2, child: Text('ЛАВЛАХ ДУГААР', style: _tableHead)),
-        Expanded(flex: 2, child: Text('ЛОТ ДУГААР', style: _tableHead)),
-        SizedBox(
-          width: 90,
-          child: Text(
-            'ҮЛДЭГДЭЛ',
-            textAlign: TextAlign.right,
-            style: _tableHead,
+  Widget build(BuildContext context) => Container(
+    color: inputSurface,
+    padding: const EdgeInsets.fromLTRB(18, 14, 16, 14),
+    child: const DefaultTextStyle(
+      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: muted),
+      child: Row(
+        children: [
+          Expanded(flex: 5, child: Text('Бараа / REF')),
+          Expanded(flex: 3, child: Text('Нэхэмжлэх №')),
+          Expanded(flex: 3, child: Text('Байршил / Лот')),
+          SizedBox(
+            width: 88,
+            child: Text('Үлдэгдэл', textAlign: TextAlign.end),
           ),
-        ),
-      ],
+          SizedBox(width: 52),
+        ],
+      ),
     ),
   );
 }
 
 class _InventoryRow extends StatelessWidget {
   final _ProductGroup group;
-  Product get product => group.product;
   final num quantity;
-  const _InventoryRow({required this.group, required this.quantity});
+  final bool wide;
+  final VoidCallback? edit;
+  final VoidCallback details;
+  const _InventoryRow({
+    required this.group,
+    required this.quantity,
+    required this.wide,
+    required this.edit,
+    required this.details,
+  });
   @override
   Widget build(BuildContext context) {
-    if (MediaQuery.sizeOf(context).width < 650) {
-      return ListTile(
-        contentPadding: EdgeInsets.zero,
-        title: Text(product.name),
-        subtitle: Text(
-          [
-            product.reference,
-            group.multiple ? group.optionsLabel : product.lotNumber,
-            if (!group.multiple &&
-                _invoiceNumber(product.apiStock ?? const {}).isNotEmpty)
-              'Нэхэмжлэх № ${_invoiceNumber(product.apiStock!)}',
-          ].where((s) => s.isNotEmpty).join(' · '),
+    final p = group.product;
+    final row = p.apiStock ?? const {};
+    final refs = _joinFields([
+      p.reference,
+      if (p.reference != p.barcode) p.barcode,
+    ]);
+    final place = group.multiple
+        ? group.optionsLabel
+        : _joinFields([
+            row['warehouse_name'],
+            row['shelf_label'],
+            if (p.lotNumber.isNotEmpty) 'Лот ${p.lotNumber}',
+          ]);
+    final numbers = group.invoiceNumbers;
+    final invoice = numbers.isEmpty ? '—' : numbers.join(' · ');
+    final summary = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          p.name,
+          style: const TextStyle(
+            fontWeight: FontWeight.w600,
+            fontSize: 14,
+            color: ink,
+          ),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
         ),
-        trailing: Text(
-          _stockText(quantity),
-          style: const TextStyle(fontWeight: FontWeight.bold),
-        ),
-      );
-    }
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 48,
-            height: 42,
-            child: _ProductImage(
-              imageUrl: product.imageUrl,
-              emoji: product.emoji,
-              radius: 6,
-            ),
+        if (refs.isNotEmpty)
+          Text(
+            refs,
+            style: const TextStyle(color: muted, fontSize: 12),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            flex: 4,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  product.name,
-                  style: const TextStyle(
-                    color: ink,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  group.multiple
-                      ? product.categoryName
-                      : _joinFields([
-                          product.detail,
-                          if (_invoiceNumber(product.apiStock ?? const {})
-                              .isNotEmpty)
-                            'Нэхэмжлэх № ${_invoiceNumber(product.apiStock!)}',
-                        ]),
-                  style: const TextStyle(color: muted, fontSize: 9),
-                ),
-              ],
+        if (!wide) ...[
+          Text(
+            'Нэхэмжлэх № $invoice',
+            style: TextStyle(
+              fontSize: 13,
+              color: numbers.isEmpty ? muted : green,
+              fontWeight: FontWeight.w600,
             ),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
           ),
-          Expanded(
-            flex: 2,
-            child: Text(
-              group.multiple
-                  ? (product.apiStock?['code'] ?? '').toString()
-                  : product.reference,
-              style: const TextStyle(color: muted, fontSize: 10),
-            ),
-          ),
-          Expanded(
-            flex: 2,
-            child: Text(
-              group.multiple ? group.optionsLabel : product.lotNumber,
-              style: const TextStyle(color: muted, fontSize: 10),
-            ),
-          ),
-          SizedBox(
-            width: 90,
-            child: Text(
-              _stockText(quantity),
-              textAlign: TextAlign.right,
-              style: TextStyle(
-                color: quantity <= 5 ? warningInk : ink,
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
+          if (place.isNotEmpty)
+            Text(place, style: const TextStyle(color: muted, fontSize: 12)),
+        ],
+      ],
+    );
+    return InkWell(
+      onTap: details,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(wide ? 18 : 12, 12, wide ? 16 : 6, 12),
+        child: Row(
+          children: [
+            Expanded(
+              flex: 5,
+              child: Row(
+                children: [
+                  if (wide) ...[
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: deepSpaceMid,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: p.imageUrl == null
+                          ? const Icon(
+                              Icons.inventory_2_outlined,
+                              size: 21,
+                              color: muted,
+                            )
+                          : _ProductImage(imageUrl: p.imageUrl, emoji: p.emoji),
+                    ),
+                    const SizedBox(width: 12),
+                  ],
+                  Expanded(child: summary),
+                  const SizedBox(width: 10),
+                ],
               ),
             ),
-          ),
-        ],
+            if (wide) ...[
+              Expanded(
+                flex: 3,
+                child: Tooltip(
+                  message: invoice,
+                  child: Text(
+                    invoice,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: numbers.isEmpty ? muted : green,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+              Expanded(
+                flex: 3,
+                child: Text(
+                  place.isEmpty ? '—' : place,
+                  style: const TextStyle(color: muted, fontSize: 13),
+                ),
+              ),
+            ],
+            SizedBox(
+              width: wide ? 88 : 58,
+              child: Text(
+                _stockText(quantity),
+                textAlign: TextAlign.end,
+                style: TextStyle(
+                  color: quantity <= 0
+                      ? muted
+                      : quantity <= 5
+                      ? warningInk
+                      : ink,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            SizedBox(
+              width: wide ? 52 : 42,
+              child: IconButton(
+                tooltip: 'Бараа засах',
+                onPressed: edit,
+                icon: const Icon(Icons.edit_outlined, size: 19, color: muted),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
-
-const _tableHead = TextStyle(
-  fontFamily: 'monospace',
-  color: muted,
-  fontSize: 9,
-  letterSpacing: .8,
-  fontWeight: FontWeight.w700,
-);
 
 String _displayApiDate(dynamic value) {
   final text = value?.toString() ?? '';

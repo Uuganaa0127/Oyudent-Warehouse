@@ -1,23 +1,5 @@
 import {$,api,ask,esc,notice,popup,modal,getForm} from './common.js';
 import {qualityChecks} from './quality.js';
-export const icon= (key,size=17)=>{
- const path={
-  box:'M3 7l9-5 9 5v10l-9 5-9-5V7zm0 0 9 5 9-5m-9 5v10M7.5 4.5l9 5V13',
-  review:'M14 3H4v18h16v-9M8 8h3M8 12h3M8 16h7m-1-6 1-4 4-4 3 3-4 4z',
-  image:'M3 4h18v16H3zM3 17l5-5 4 4 4-5 5 5M8 8h.2',
-  warn:'M12 3 1.8 20h20.4zM12 9v4m0 3v.4',
-  approved:'M22 12A10 10 0 1 1 12 2a10 10 0 0 1 10 10M7 12l3.4 3.4L17 9',
-  plus:'M12 4v16M4 12h16',search:'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0M16 16l5 5',
-  grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
-  list:'M4 5h16M4 12h16M4 19h16', right:'m9 5 7 7-7 7', left:'m15 5-7 7 7 7',
-  book:'M12 6Q6 3 2 5v14q4-2 10 1 6-3 10-1V5q-4-2-10 1v14',
-  folder:'M2 5h8l2 3h10v12H2zM2 11h20',export:'M12 2v13m-5-5 5 5 5-5M3 15v6h18v-6',
-  check:'M4 13l5 5 11-12',refresh:'M21 4v6h-6M3 20v-6h6M21 10a9 9 0 0 0-17-2m16 8a9 9 0 0 1-17-2',
-  pencil:'m15 5 4 4m-16 12 5-1L21 7l-4-4L4 16z',x:'m6 6 12 12M6 18 18 6'
- };
- return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${path[key]}"/></svg>`;
-};
-const buckets=[['all','Бүгд','box'],['draft','Ноорог','review'],['photo','Зураггүй','image'],['flag','Шалгах','warn'],['done','Баталсан','approved']];
 const clean=s=>String(s??'').normalize('NFKC').trim().toLowerCase();
 const hasPhoto=item=>!!item.photos?.length;
 const collate=new Intl.Collator('en',{numeric:true,sensitivity:'base'});
@@ -42,67 +24,10 @@ export function queue(records,{filter='all',brand='',query='',sort='new'}={}){
  if(sort==='old')visible.reverse();
  return {counts,visible};
 }
-let layout='grid';
-try{if(localStorage.getItem('oy-layout')==='list')layout='list'}catch{}
-const view={filter:'all',brand:'',query:'',sort:'new',layout,page:0};
-const size=24;
 export function openDraft(records,selected){
- const rows=queue(records,view).visible;
+ const rows=queue(records).visible;
  const i=rows.findIndex(r=>r.id===selected?.id);
  return [...rows.slice(i+1),...rows.slice(0,Math.max(0,i))].find(r=>!r.approved&&r.id!==selected?.id);
-}
-export function mountLibrary(data,choose){
- const records=data.records;
- const brands=[...new Set(records.map(r=>r.brand).filter(Boolean))].sort(collate.compare);
- if(!brands.includes(view.brand))view.brand='';
- $('#shelf').innerHTML=`<div id="filters" aria-label="Product status"></div>
- <div class="shelfTools"><label class="query">${icon('search',18)}<input type="search" id="filter" aria-label="Search saved products" placeholder="Бараа, REF эсвэл баркодоор хайх" value="${esc(view.query)}"></label>
- <select id="manufacturer" aria-label="Filter by manufacturer"><option value="">Бүх брэнд</option>${brands.map(b=>`<option value="${esc(b)}">${esc(b)}</option>`).join('')}</select>
- <select id="order" aria-label="Sort products"><option value="new">Шинэ эхэнд</option><option value="old">Хуучин эхэнд</option><option value="az">Нэр А–Я</option><option value="brand">Брэнд А–Я</option></select>
- <div class="layoutSwitch">${['grid','list'].map(k=>`<button aria-label="${k} view" data-layout="${k}" title="${k==='grid'?'Photo grid':'Compact list'}">${icon(k)}</button>`).join('')}</div></div>
- <div class="row between shelfTitle"><h2 id="subtitle"></h2><div class="row"><button id="review" class="textAction">Ноорог шалгах ${icon('right',14)}</button><button id="reset" class="textAction">Шүүлт арилгах</button></div></div>
- <div id="shelfRows"></div><div class="row between" id="pager"></div>`;
- $('#manufacturer').value=view.brand;$('#order').value=view.sort;
- const draw=(reset=true)=>{
-   if(reset)view.page=0;
-   const {counts,visible}=queue(records,view);
-   const pages=Math.max(1,Math.ceil(visible.length/size));
-   view.page=Math.min(view.page,pages-1);
-   $('#filters').innerHTML=buckets.map(([key,label,badge])=>`<button data-bucket="${key}" aria-pressed="${view.filter===key}"><span class="metricIcon">${icon(badge,20)}</span><span>${label}<strong>${counts[key]}</strong></span></button>`).join('');
-   $('#filters').querySelectorAll('button').forEach(btn=>btn.onclick=()=>{view.filter=btn.dataset.bucket;draw()});
-   document.querySelectorAll('[data-layout]').forEach(btn=>btn.setAttribute('aria-pressed',String(view.layout===btn.dataset.layout)));
-   $('#reset').hidden=!view.query&&!view.brand&&view.filter==='all';
-   const upcoming=visible.find(r=>!r.approved);
-   $('#review').hidden=!upcoming;$('#review').onclick=()=>choose(upcoming);
-   $('#subtitle').textContent=buckets.find(b=>b[0]===view.filter)[1]+' ('+visible.length+')';
-   const rows=$('#shelfRows');
-   rows.className='shelfRows '+view.layout+'View';
-   const page=visible.slice(view.page*size,(view.page+1)*size);
-   rows.innerHTML=page.map((item,i)=>{
-    const cover=item.photos?.[0]?.file;
-    const count=warnings(item).length;
-    return `<button class="productTile" data-product="${i}">
-      <span class="cover">${cover?`<img loading="lazy" src="/photos/${esc(cover)}" alt="">`:`<span class="emptyPhoto">${icon('image',28)} No photo</span>`}
-      ${item.photos?.length>1?`<span class="countPics">${icon('image',13)} ${item.photos.length}</span>`:''}</span>
-      <span class="cardBody"><span class="tileBrand">${esc(item.brand||'Unbranded')}</span><strong>${esc(item.title)}</strong><span class="tileRef">${esc([item.ref?'REF '+item.ref:item.barcode||'',item.variants?.length?item.variants.length+' хувилбар':'',item.packaging,item.dimensions].filter(Boolean).join(' · ')||'Дугааргүй')}</span></span>
-      <span class="tileState"><span class="pill ${item.approved?'ok':''}">${data.inventory?.links?.[item.id]?.complete?'Бүртгэлтэй':item.approved?'Баталсан':'Ноорог'}</span>${count?`<span class="attention" title="${esc(warnings(item).map(x=>x.message).join(' '))}">${icon('warn',14)} ${count} check${count===1?'':'s'}</span>`:''}</span>
-     </button>`;
-   }).join('');
-   if(!page.length)rows.innerHTML=records.length?`<div class="blank">${icon('search',33)}<h3>Бараа олдсонгүй</h3><p>Өөр нэр оруулах эсвэл шүүлтийг арилгана уу.</p><button data-clear>Бүгдийг харах</button></div>`:`<div class="blank"><span class="startBox">${icon('box',37)}</span><div><h2>Барааны сан хоосон байна</h2><p>Барааны нэр, баркод, зургийг оруулаарай.${data.pdfAvailable===false?'':' PDF файлаас мэдээлэл нэмж болно.'} Ноорог энэ компьютерт хадгалагдана.</p></div><div class="row"><button id="startLocalNew" class="primary">${icon('plus')} Эхний бараа нэмэх</button><button id="startURL">Import from web</button></div></div>`;
-   rows.querySelectorAll('[data-product]').forEach(btn=>btn.onclick=()=>choose(page[Number(btn.dataset.product)]));
-   if($('#startURL'))$('#startURL').onclick=()=>$('#research').click();
-   if($('#startLocalNew'))$('#startLocalNew').onclick=()=>$('#new').click();
-   if($('[data-clear]'))$('[data-clear]').onclick=()=>$('#reset').click();
-   $('#pager').hidden=pages===1;
-   $('#pager').innerHTML=`<button id="prevPage" ${view.page===0?'disabled':''}>Previous</button><span>Page ${view.page+1} of ${pages}</span><button id="nextPage" ${view.page===pages-1?'disabled':''}>Next</button>`;
-   for(const [id,delta] of [['prevPage',-1],['nextPage',1]])$('#'+id).onclick=()=>{view.page+=delta;draw(false);$('#shelf').scrollIntoView({block:'start'})};
- };
- $('#filter').oninput=e=>{view.query=e.target.value;draw()};
- $('#manufacturer').onchange=e=>{view.brand=e.target.value;draw()};
- $('#order').onchange=e=>{view.sort=e.target.value;draw()};
- $('#reset').onclick=()=>{view.query=view.brand='';view.filter='all';$('#filter').value='';$('#manufacturer').value='';draw()};
- document.querySelectorAll('[data-layout]').forEach(btn=>btn.onclick=()=>{view.layout=btn.dataset.layout;try{localStorage.setItem('oy-layout',view.layout)}catch{}draw(false)});
- draw(false);
 }
 export async function glossary(){
  popup('Dental glossary','<p>Loading your terms…</p>');
@@ -141,4 +66,3 @@ export async function glossary(){
  }
  show();
 }
-

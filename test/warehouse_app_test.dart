@@ -53,6 +53,7 @@ void main() {
           await tester.tap(find.text('Туслах утга').last);
           await tester.pumpAndSettle();
           expect(find.text('Mongolia'), findsOneWidget);
+          expect(find.text('Foreign reference'), findsNothing);
           expect(tester.takeException(), isNull);
         },
         () => MockClient((req) async {
@@ -82,10 +83,13 @@ void main() {
             ];
           if (req.url.path.endsWith('/get-available-stocks'))
             requestedBranches.add(req.url.queryParameters['branch_id']);
-          if (req.url.path.endsWith('/ref/list'))
+          if (req.url.path.endsWith('/ref/list')) {
+            expect(req.url.queryParameters['branch_id'], '2');
             data = [
               {'id': 4, 'name': 'Mongolia'},
+              {'id': 5, 'name': 'Foreign reference', 'branch_id': '1'},
             ];
+          }
           return http.Response.bytes(
             utf8.encode(jsonEncode({'data': data})),
             200,

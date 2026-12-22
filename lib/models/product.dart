@@ -231,14 +231,36 @@ String _apiMessage(Map<String, dynamic> body, int statusCode) {
       .toString();
 }
 
-Object? _orderInvoiceId(Map<String, dynamic> stock) {
-  final doc = stock['in_invoice'] ?? stock['inInvoice'] ?? stock['invoice'];
-  final id =
-      stock['in_invoice_id'] ??
-      stock['inInvoiceId'] ??
-      stock['invoice_id'] ??
-      (doc is Map ? doc['id'] : null);
-  return id == '00000000-0000-0000-0000-000000000000' ? '' : id;
+const _emptyId = '00000000-0000-0000-0000-000000000000';
+
+String? _linkedId(Iterable<Object?> values) {
+  for (final value in values) {
+    if (value is! String && value is! num) continue;
+    final text = value.toString().trim();
+    if (text.isNotEmpty && text.toLowerCase() != 'null' && text != _emptyId)
+      return text;
+  }
+  return null;
+}
+
+const _receiptIdFields = [
+  'in_invoice_id',
+  'inInvoiceId',
+  'inInvoiceID',
+  'invoice_id',
+  'invoiceId',
+  'invoiceID',
+];
+const _receiptFields = ['in_invoice', 'inInvoice', 'invoice'];
+
+String? _orderInvoiceId(Map stock) {
+  final ids = [
+    for (final key in _receiptIdFields) stock[key],
+    for (final key in _receiptFields)
+      if (stock[key] is Map) stock[key]['id'],
+  ];
+  return _linkedId(ids) ??
+      (ids.any((v) => v?.toString().trim() == _emptyId) ? '' : null);
 }
 
 List<String> _searchTerms(String text) => text
@@ -253,6 +275,11 @@ class _ProductGroup {
   final List<Product> lines;
   Product get product => lines.first;
   bool get multiple => lines.length > 1;
+  late final List<String> invoiceNumbers = lines
+      .map((p) => _invoiceNumber(p.apiStock ?? const {}))
+      .where((number) => number.isNotEmpty)
+      .toSet()
+      .toList(growable: false);
   late final branchQuantity = lines.fold<num>(
     0,
     (sum, p) => sum + p.oyudentStock,
@@ -305,30 +332,33 @@ class _ProductGroup {
 }
 
 List<Product> _mergeWarehouseStock(
-  List<Map<String, dynamic>> apiCatalog,
-  List<Map<String, dynamic>> apiStockRows,
+  List<_Row> apiCatalog,
+  List<_Row> apiStockRows,
 ) {
-  final catalogById = <String, Map<String, dynamic>>{};
-  for (final item in apiCatalog) {
-    final id = (item['id'] ?? item['product_id'] ?? '').toString();
-    if (id.isNotEmpty) catalogById[id] = item;
-  }
-  final productsWithStock = <Product>[];
-  final stockedIds = <String>{};
+  final catalog = {
+    for (final item in apiCatalog)
+      if (item['id'] != null) item['id'].toString(): item,
+  };
+  final products = <Product>[];
+  final stocked = <String>{};
   for (final stock in apiStockRows) {
-    final productId = (stock['product_id'] ?? stock['id'] ?? '').toString();
-    final catalog = catalogById[productId];
-    if (productId.isNotEmpty) stockedIds.add(productId);
-    productsWithStock.add(Product.fromApi({...?catalog, ...stock}));
+    final productId = stock['product_id']?.toString();
+    if (productId != null) stocked.add(productId);
+    final meta = catalog[productId];
+    // A catalogue product ID is never a stock ID.
+    final row = <String, dynamic>{...?meta}..remove('id');
+    products.add(Product.fromApi(row..addAll(stock)));
   }
-  for (final catalog in apiCatalog) {
-    final id = (catalog['id'] ?? catalog['product_id'] ?? '').toString();
-    // Shared references are searchable in receiving. An unlinked catalog
-    // item alone is not evidence that a branch ever held this product.
-    if (catalog['branch_id'] != null &&
-        (id.isEmpty || !stockedIds.contains(id))) {
-      productsWithStock.add(Product.fromCatalog(catalog));
-    }
+  for (final item in apiCatalog) {
+    if (stocked.contains(item['id']?.toString())) continue;
+    // Shared references are visible in Бараа and Тооллого. They must not
+    // inflate branch balances or become stock IDs for posting a count.
+    products.add(
+      Product.fromCatalog({
+        ...item,
+        if (item['branch_id'] == null) 'catalog_only': true,
+      }),
+    );
   }
-  return productsWithStock;
+  return products;
 }

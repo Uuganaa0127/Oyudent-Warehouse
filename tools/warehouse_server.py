@@ -164,11 +164,16 @@ class Warehouse(SimpleHTTPRequestHandler):
                     or any(h in self.headers for h in ("Forwarded","X-Forwarded-For","X-Real-IP"))):
                 return self.send_error(403)
             try:
-                if url.query:
-                    key = parse_qs(url.query).get("draft", [""])[0]
-                    return self.respond(200, pc_assistant.workspace.draft(key))
-                address = pc_assistant.workspace.open(origin, DB.parent / "assistant")
-                return self.respond(200, {"origin":address})
+                length = int(self.headers.get("Content-Length",0))
+                kind = self.headers.get_content_type()
+                if length < 0 or length > (8000000 if kind.startswith("image/") else 320000):
+                    return self.send_error(413)
+                query = parse_qs(url.query,keep_blank_values=True)
+                if set(query)-{"branch"} or len(query.get("branch",[]))>1:
+                    return self.send_error(400)
+                result = pc_assistant.workspace.product_action(
+                    origin,DB.parent / "assistant",query.get("branch",[""])[0],self.rfile.read(length),kind)
+                return self.respond(200, result)
             except RuntimeError as exc:
                 return self.respond(503, {"error":str(exc)})
             except (OSError, ValueError, KeyError, TypeError, TimeoutError):

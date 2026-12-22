@@ -75,7 +75,8 @@ class _WarehouseSearchState extends State<_WarehouseSearch> {
             refs: widget.branches,
             allowUnscoped: true,
           ))
-            p['id'].toString(): _catalogMetadata(p, branch, widget.branches),
+            p['id'].toString(): _catalogMetadata(p, branch, widget.branches)
+              ..remove('id'),
       };
       final stock = await _incomingStocks(
         api,
@@ -116,6 +117,8 @@ class _WarehouseSearchState extends State<_WarehouseSearch> {
       if (maker.trim().isNotEmpty && !preferred) continue;
       final text = norm(
         [
+          product.name,
+          row['variant_name'],
           row['product_name'],
           row['product_mn_name'],
           row['size_name'],
@@ -135,7 +138,6 @@ class _WarehouseSearchState extends State<_WarehouseSearch> {
       );
       final count = words.where(text.contains).length;
       if (words.isNotEmpty && count == 0 && !preferred) continue;
-      if (words.isEmpty && maker.trim().isNotEmpty && !preferred) continue;
       matches.add((
         score:
             (preferred ? 10000 : 0) +
@@ -180,7 +182,7 @@ class _WarehouseSearchState extends State<_WarehouseSearch> {
               TextFormField(
                 initialValue: query,
                 decoration: const InputDecoration(
-                  labelText: 'Барааны нэр, лавлах дугаар, хэмжээ эсвэл өнгө',
+                  labelText: 'Нэр, код, нэхэмжлэх №, хэмжээ эсвэл өнгө',
                 ),
                 onChanged: (s) => setState(() => query = s),
               ),

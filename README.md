@@ -2,22 +2,22 @@
 
 A Windows desktop and web app for Тойм, Агуулах, Бараа, Орлого, Тооллого, Туслах утга, and Хяналт. Sign in with an existing Oyudent admin account. Both phone and desktop use the same API and branch stock as the POS. Live inventory and admin sign-in require an internet connection. You can work on saved product drafts and exported stock lists offline on the PC.
 
-## Бараа → Warehouse AI
+## Products and local tools
 
-Select **Warehouse AI** in **Бараа**. When you are offline, choose **Бараа · Офлайн ажиллах** from the sign-in screen. Both open the same PC library. The local tools run only on the computer serving Warehouse. A public deployment or remote phone cannot access the PC workspace.
+**Бараа** combines the current branch’s registered products and local drafts. Search by name, REF, barcode, lot or invoice number. The four filters show all, in stock, zero balance and local drafts. A product with several receipts shows all known printed numbers. Open the row to see each lot.
 
-- **Бараа нэмэх** lets you add photos, crop images, extract from a PDF, create variants and maintain English and Mongolian descriptions. Choose **Шошго унших** for local Windows OCR or paste the printed text. Review the proposals before filling blank fields. Codes, pack sizes and dates need human verification.
-- Select **Ноорог хадгалах**. When signed in, **Маягтад оруулах** opens the Warehouse form. Check photo matches, codes and any duplicate warnings. Registration and adding variants use the existing admin workflow. Stock is received only through **Орлого**.
-- Select **CSV тооллого** and load one branch’s stock CSV exported from Warehouse. Search by item or code, filter low stock and upcoming expiry, enter physical quantities and correct expiry dates. Download a draft to resume later or a report to review differences. Closing the dialog discards any unsaved changes. CSV files never post live stock changes.
-- Use the product library to search, reuse approved translations, edit the glossary, review corrections and export files grouped by brand. Under **Сургалт**, transfer approved data and models by folder. The integrated PC library starts empty. To bring over earlier approved work use a trusted folder exported from Warehouse AI. Drafts stay on the source computer.
-- **PC AI** and **Интернэт** are independent switches. Both default to off. The server checks the NVIDIA driver at startup. Supported GeForce RTX families are 3060–3090, 4060–4090 and 5060–5090, including their Ti, SUPER and Laptop versions. The card determines eligibility. Actual free memory, runtime, driver and installed model determine which workloads work. PCs without a supported GPU can still use manual tools.
-- For translation, enable PC AI on a compatible PC. Connect local Unsloth Studio, or on Windows x64 enable Интернэт, select **Set up Qwen3**, choose 4B (2.5 GB) or 8B (5.03 GB) and confirm the model and runtime download. Choose 4B first on an 8 GB card. Turn Интернэт off after setup to use the installed translator offline. Optional training requires Unsloth, suitable GPU memory and the correct training base. Cache that base first for offline training.
-- The assistant's internet switch covers its supplier research, browser links, downloading, remote registration and optional private sync. The live Warehouse API, version checks and optional Kimi invoice and box recognition have separate settings. Supplier searches can use an external browser. Paste the page URL, a copied photo or a screenshot into the editor. The standalone desktop app has a separate embedded source browser.
-- Anyone using this OS account can open the local library. It is separate from live branch inventory. The Windows app stores PC files in `%LOCALAPPDATA%/Oyudent/Warehouse/data/assistant`. A development server uses `.warehouse/assistant`. Protect this folder and back it up. The browser communicates with a local child service and passes a selected draft ID. It does not give the assistant the main Warehouse token.
+- Use **Бараа нэмэх → Зураг, бичвэрээс бөглөх** or edit a product. Read a label with Windows OCR, paste the source text or select an image or text from a PDF. Check the suggested name, REF, packaging, barcode and translation before saving. The existing **Орлого** flow handles receiving.
+- **Ноорог хадгалах** saves a local draft. **Бараа хадгалах** registers the product and variants after review. When offline, choose **Бараа · Офлайн ажиллах** at sign-in. After login, select the correct branch and use **Барааны хэрэгслүүд → Офлайн ноорог оруулах** to explicitly open an unassigned draft.
+- **CSV тооллого** on the offline page reads a branch stock export on this PC. Save the draft or download the differences before closing it. CSV counts never post changes to live stock.
+- Use **Барааны хэрэгслүүд** for file import, glossary, training, corrections and export by brand. **Сургалт ба засвар** supports transferring approved data and models by folder.
+- **Энэ компьютерын AI** and **Вэб хайлт ба таталт** under **AI ба холболт** are independent switches. Both default to off. The server checks the NVIDIA driver at startup. Supported GeForce RTX families are 3060–3090, 4060–4090 and 5060–5090, including their Ti, SUPER and Laptop versions. The card determines eligibility. Actual free memory, runtime, driver and installed model determine which workloads work. PCs without a supported GPU can still use manual tools.
+- For translation, enable PC AI on a compatible PC. Connect local Unsloth Studio, or on Windows x64 enable Вэб хайлт ба таталт, select **Set up Qwen3**, choose 4B (2.5 GB) or 8B (5.03 GB) and confirm the model and runtime download. Choose 4B first on an 8 GB card. Turn Вэб хайлт ба таталт off after setup to use the installed translator offline. Optional training requires Unsloth, suitable GPU memory and the correct training base. Cache that base first for offline training.
+- Local product tools are available on the host PC. Supplier research and downloads require the web switch. Live Warehouse API requests, update checks and optional Kimi invoice and box recognition use separate settings.
+- The Windows app stores local product data in `%LOCALAPPDATA%/Oyudent/Warehouse/data/assistant`. A development server uses `.warehouse/assistant`. Each branch has its own local drafts and learning data. The operating system account shares hardware settings and installed models. Protect and back up this folder. The local product process never receives the admin token.
 
 ## Windows desktop
 
-Close the previous launcher with **Stop and exit** before opening the 1.4.0 x64 EXE. It opens a resizable Windows application window with an embedded Microsoft Edge WebView2 control. Warehouse starts its own loopback service on port 8781. No browser tab is needed. Close the window and confirm to exit. Reopening the same build while it is running brings the window to the front.
+Close the previous launcher with **Stop and exit** before opening the 1.5.0 x64 EXE. It opens a resizable Windows application window with an embedded Microsoft Edge WebView2 control. Warehouse starts its own loopback service on port 8781. No browser tab is needed. Close the window and confirm to exit. Reopening the same build while it is running brings the window to the front.
 
 Install the [Microsoft WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) if the runtime is missing. The package includes the loader. Data stays under `%LOCALAPPDATA%/Oyudent/Warehouse`. The desktop profile is separate from browser storage. Finish or export any unsent browser drafts before switching. Local box requests are shared only by clients connected to the same warehouse server.
 
@@ -37,8 +37,8 @@ Set `version: X.Y.Z+N` in `pubspec.yaml`. Increase N for every build and X.Y.Z f
     node --test tools/test_pc_count.cjs
     flutter test --dart-define=WAREHOUSE_INBOX=true --dart-define=WAREHOUSE_PC=true
     flutter build web --no-web-resources-cdn --dart-define=WAREHOUSE_INBOX=true --dart-define=WAREHOUSE_PC=true
-    python3 tools/windows/build.py python-3.14.11-embed-amd64.zip webview.nupkg node-v24.24.0-win-x64.zip build/Oyudent-Warehouse-1.4.0-Windows-x64.exe
-    python3 tools/windows/check.py build/Oyudent-Warehouse-1.4.0-Windows-x64.exe
+    python3 tools/windows/build.py python-3.14.11-embed-amd64.zip webview.nupkg node-v24.24.0-win-x64.zip build/Oyudent-Warehouse-1.5.0-Windows-x64.exe
+    python3 tools/windows/check.py build/Oyudent-Warehouse-1.5.0-Windows-x64.exe
 
 The package check compares Windows version resources with the embedded web build and tests the bundled server on loopback. Before publishing, run the EXE on Windows x64. Check sign-in, maximize, minimize, restore, a second launch, CSV download and exit. Confirm the server shuts down with the window. No step here publishes files or tags.
 
@@ -62,7 +62,7 @@ For a separate static deployment, build without `--dart-define=WAREHOUSE_SERVER=
 
 ## Warehouses and shelves
 
-Open **Агуулах** and choose a branch. Select a warehouse name to filter stock and shelves. **Агуулах нэмэх** saves the name and address through the same warehouse endpoint as Admin. The API manages warehouse visibility. **Тавиур нэмэх** creates a shelf in the selected warehouse. On small phones, **Бусад** opens the remaining controls and reference settings.
+Select the branch in the upper right and open **Агуулах**. Warehouses, shelf balances, movements, products, receipts, counts and notifications follow that choice. The comparison view is a separate read-only action. Select a warehouse name to filter stock and shelves. **Агуулах нэмэх** saves the name and address through the same warehouse endpoint as Admin. The API manages warehouse visibility. **Тавиур нэмэх** creates a shelf in the selected warehouse. On small phones, **Бусад** opens the remaining controls and reference settings.
 
 **AI нэхэмжлэх таних** in **Агуулах** and **Орлого** opens supplier invoice review. For PDF, image or pasted text, provide a Kimi API key. Choosing the Kimi action sends the selected invoice to Kimi for recognition. A prepared `.oyupi.xlsx` file is read locally without a key. Check matched products, variants and pricing before confirming the receipt.
 
@@ -76,7 +76,7 @@ Use **Нэхэмжлэх** on **Тойм** or open **Орлого**. Pick **Ор
 
 ## Compare Oyudent and Centech
 
-Open **Oyudent ↔ Centech** on the dashboard. The comparison is read-only. Use **Үлдэгдэл** to search both inventories and expand a product to see the lots and locations behind its totals. **Агуулах** lists warehouse locations by branch. **Шилжүүлэг** shows transfers whose direction can be established between these two companies. Search by product, lot, invoice or direction.
+Open **Салбар харьцуулах** on the dashboard. The comparison is read-only. Use **Үлдэгдэл** to search both inventories and expand a product to see the lots and locations behind its totals. **Агуулах** lists warehouse locations by branch. **Шилжүүлэг** shows transfers whose direction can be established between these two companies. Search by product, lot, invoice or direction.
 
 The signed-in view uses the account’s branch references, available stock, warehouse references and internal transfer report. A dash means a branch was unavailable. Zero means the branch loaded but had no available units for that row. Unassigned locations are only shown when the branch stock identifies them. Select a transfer invoice to see its product lines.
 
@@ -101,6 +101,8 @@ Sign in again after permission changes. Open **Тооллого хянах** in 
 Review requires GET_API_V1_WAREHOUSE_COUNTS_REVIEW. Decisions also require POST_API_V1_WAREHOUSE_COUNTS_DECISION. SUPER_ADMIN can perform both.
 
 ## Quick counts and missing items
+
+Counts include branch lots and registered catalog variants without balances. The app follows paginated responses and keeps the branch filter on each request. Entries marked **Зөвхөн CSV** lack a unique stock ID. They remain in the local branch draft after other entries are submitted. Export them for review. The app looks up printed invoice numbers by verified receipt or stock ID within this branch. A dash means no unambiguous printed number was available.
 
 Choose **Тооллого** in navigation or **Тоолох** on the dashboard after signing in. Select a location and search or scan a code. A unique match opens the quantity entry on scan or Enter. Choose the correct lot when there are several matches. Enter the physical count, including zero for an empty shelf. Press Enter or **Хадгалаад үргэлжлүүлэх** for the next item. Check **Зөрүү хянах** to compare the count with the branch stock snapshot.
 

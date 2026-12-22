@@ -2,7 +2,14 @@ part of '../main.dart';
 
 class _ReferencePage extends StatefulWidget {
   final String apiToken;
-  const _ReferencePage({required this.apiToken});
+  final String branch;
+  final List<_Row> branches;
+  const _ReferencePage({
+    super.key,
+    required this.apiToken,
+    required this.branch,
+    required this.branches,
+  });
   @override
   State<_ReferencePage> createState() => _ReferencePageState();
 }
@@ -18,6 +25,13 @@ class _ReferencePageState extends State<_ReferencePage> {
     'PRODUCT_UNIT': 'Нэгж',
   };
   late final api = OyudentApi(widget.apiToken);
+  String get scope => 'branch_id=${Uri.encodeQueryComponent(widget.branch)}';
+  bool allowed(Map row) => _matchesBranch(
+    row,
+    widget.branch,
+    refs: widget.branches,
+    allowUnscoped: true,
+  );
   String group = 'COUNTRY', query = '';
   DateTimeRange? dates;
   List<Map<String, dynamic>> rows = [];
@@ -48,10 +62,14 @@ class _ReferencePageState extends State<_ReferencePage> {
     });
     try {
       final data = await api.get(
-        '/ref-data/ref/list?no_paginate=1&parent_code=$group',
+        '/ref-data/ref/list?no_paginate=1&parent_code=$group&$scope',
       );
       if (mounted && version == request)
-        setState(() => rows = _asMapList(data));
+        setState(
+          () => rows = allowed(data)
+              ? _asMapList(data).where(allowed).toList()
+              : [],
+        );
     } catch (e) {
       if (mounted && version == request) setState(() => error = e.toString());
     } finally {
@@ -63,7 +81,9 @@ class _ReferencePageState extends State<_ReferencePage> {
     final parent = group;
     try {
       final categories = parent == 'PRODUCT_CATEGORY'
-          ? _asMapList(await api.get('/ref-data/PRODUCT_PARENT_CATEGORY'))
+          ? _asMapList(
+              await api.get('/ref-data/PRODUCT_PARENT_CATEGORY?$scope'),
+            ).where(allowed).toList()
           : <Map<String, dynamic>>[];
       if (!mounted || parent != group) return;
       var name = (row?['name'] ?? '').toString(),
@@ -123,7 +143,7 @@ class _ReferencePageState extends State<_ReferencePage> {
                       : () async {
                           update(() => saving = true);
                           try {
-                            await api.post('/ref-data/save/ref', {
+                            await api.post('/ref-data/save/ref?$scope', {
                               'id': row?['id'] ?? '',
                               'parentCode': parent,
                               'name': name.trim(),

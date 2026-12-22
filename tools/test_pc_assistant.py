@@ -15,6 +15,54 @@ PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4
 
 
 class LocalTools(unittest.TestCase):
+    def test_product_actions_are_scoped_to_the_selected_branch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = pc_assistant.ProductWorkspace()
+
+            def call(branch, action, **fields):
+                data = json.dumps({"action": action, **fields}).encode()
+                return app.product_action("http://127.0.0.1:8781", Path(tmp), branch,
+                                          data, "application/json")
+
+            try:
+                with self.assertRaises(ValueError):
+                    call("../other", "products")
+                fields = call("A", "labelFields", text=(
+                    "Барааны нэр: Хэвний халбага\nБрэнд: Dental\n"
+                    "REF: DT-91\nLOT: LOT-55\nEXP: 2029-12-01\nBarcode: 012345678905"
+                ))
+                self.assertEqual(fields["ref"], "DT-91")
+                self.assertEqual(fields["title"], "Хэвний халбага")
+                self.assertEqual(fields["barcode"], "012345678905")
+                photo = app.product_action("http://127.0.0.1:8781", Path(tmp), "A",
+                                           PNG, "image/png")["file"]
+                item = {key: fields[key] for key in ("title", "brand", "ref", "barcode")}
+                first = call("A", "save", **item, photoFiles=[photo])["id"]
+                records = call("A", "products")["records"]
+                self.assertEqual([row["id"] for row in records], [first])
+                self.assertNotIn("images", records[0])
+                self.assertEqual(call("B", "products")["records"], [])
+                with self.assertRaises(ValueError):
+                    call("B", "draft", id=first)
+                with self.assertRaises(RuntimeError):
+                    call("B", "save", **item, photoFiles=[photo])
+                second = call("B", "save", **item)["id"]
+                self.assertNotEqual(first, second)
+                draft = call("A", "draft", id=first)
+                self.assertEqual(base64.b64decode(draft["images"][photo]), PNG)
+                revision = draft["revision"]
+                with self.assertRaises(RuntimeError):
+                    call("A", "markRegistered", id=first, revision=revision-1, productId="p-99")
+                self.assertTrue(call("A", "markRegistered", id=first, revision=revision,
+                                     productId="p-99")["ok"])
+                self.assertEqual(call("A", "products")["records"], [])
+                with self.assertRaises(ValueError):
+                    call("A", "draft", id=first)
+                self.assertEqual(call("B", "draft", id=second)["id"], second)
+                self.assertEqual(call("", "products")["records"], [])
+            finally:
+                app.close()
+
     def test_local_boundary(self):
         address = server.ThreadingHTTPServer(("127.0.0.1",0), server.Warehouse)
         self.addCleanup(address.server_close)
@@ -59,7 +107,8 @@ class LocalTools(unittest.TestCase):
                            "variants":[{"barCode":"001","photoFile":photo},{"barCode":"002"}]})
                 key=item["id"]
                 draft=app.draft(key)
-                self.assertNotIn("source",draft)
+                self.assertEqual(draft["source"],"do not send")
+                self.assertNotIn("token",draft)
                 self.assertEqual(draft["cover"],photo)
                 self.assertEqual(base64.b64decode(draft["images"][photo]),PNG)
                 self.assertEqual(draft["variants"][1]["barCode"],"002")

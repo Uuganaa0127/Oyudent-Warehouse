@@ -5,15 +5,15 @@ String _opsDate(DateTime d) => d.toIso8601String().split('T').first;
 class _OperationsHub extends StatelessWidget {
   const _OperationsHub({
     super.key,
-
     required this.refresh,
     required this.book,
-    this.products = const [],
+    required this.products,
     required this.userName,
     required this.api,
-    this.stock = const [],
-    this.branches = const [],
-    this.branchId = '',
+    required this.stock,
+    required this.catalog,
+    required this.branches,
+    required this.branchId,
   });
 
   final VoidCallback refresh;
@@ -30,6 +30,7 @@ class _OperationsHub extends StatelessWidget {
         builder: (_) => ShelfPage(
           api: api,
           branch: branchId,
+          stock: stock,
           branches: branches,
           count: count,
           history: history,
@@ -55,7 +56,7 @@ class _OperationsHub extends StatelessWidget {
       );
   final String userName, branchId;
   final OyudentApi api;
-  final List<Map<String, dynamic>> stock, branches;
+  final List<Map<String, dynamic>> stock, branches, catalog;
 
   void trace(BuildContext context, [String? lot]) => Navigator.push<void>(
     context,

@@ -25,7 +25,8 @@ void main() {
             ),
           );
           await t.pumpAndSettle();
-          await tap(t, 'Oyudent ↔ Centech');
+          await t.tap(find.byKey(const ValueKey('compare-branches')));
+          await t.pumpAndSettle();
           expect(ids, ['A', 'A', 'B']);
           expect(find.text('9'), findsOneWidget);
           expect(find.text('4'), findsOneWidget);

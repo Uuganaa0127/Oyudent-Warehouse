@@ -71,12 +71,72 @@ class OyudentApi {
     String stage = 'Оюудентийн мэдээллийг ачаалж байна',
     Duration limit = const Duration(seconds: 30),
   }) async {
-    final response = await timedHttp(
-      stage,
-      limit,
-      (client) => client.get(Uri.parse('$baseUrl$path'), headers: _headers),
+    final uri = Uri.parse('$baseUrl$path');
+    Future<Map<String, dynamic>> read(Uri target) async => _checked(
+      await timedHttp(
+        stage,
+        limit,
+        (client) => client.get(target, headers: _headers),
+      ),
     );
-    return _checked(response);
+    final first = await read(uri);
+    if (uri.queryParameters['no_paginate'] != '1') return first;
+    // A list endpoint may still return pagination metadata when no_paginate
+    // is requested. Follow page numbers on this same URI only, keeping the
+    // selected branch, filters, sort, and authorization on every request.
+    final all = <dynamic>[];
+    final seen = <String>{};
+    final branch = uri.queryParameters['branch_id'];
+    var body = first;
+    int? expectedPage, total, last;
+    String? branchName;
+    const incomplete = FormatException(
+      'Жагсаалт дутуу ирлээ. Дахин ачаална уу.',
+    );
+    while (true) {
+      final page = _ListPage(body, branch);
+      branchName ??= page.branchName;
+      if (page.branchName != null && branchName != page.branchName) {
+        throw const FormatException('Жагсаалтын салбар зөрж байна.');
+      }
+      if (page.rows == null) {
+        if (expectedPage == null) return first;
+        throw incomplete;
+      }
+      final current = page.number ?? expectedPage ?? 1;
+      if (expectedPage != null && current != expectedPage) throw incomplete;
+      total ??= page.total;
+      last ??= page.last;
+      final rows = page.rows!;
+      all.addAll(rows);
+      final more =
+          (last != null && current < last) ||
+          (total != null && all.length < total) ||
+          page.more;
+      if (expectedPage != null || more) {
+        if (rows.isEmpty || !seen.add(jsonEncode(rows))) throw incomplete;
+      }
+      if (!more) break;
+      if (seen.length >= 10000 || (last != null && current >= last))
+        throw incomplete;
+      expectedPage = current + 1;
+      body = await read(
+        uri.replace(
+          queryParameters: {
+            ...uri.queryParameters,
+            'page': expectedPage.toString(),
+          },
+        ),
+      );
+    }
+    return {
+      ...first,
+      if (branchName != null) 'branch_name': branchName,
+      'data': all,
+      if (first['items'] is List) 'items': all,
+      if (first['rows'] is List) 'rows': all,
+      if (first['variants'] is List) 'variants': all,
+    };
   }
 
   Future<Map<String, dynamic>> post(
@@ -198,4 +258,93 @@ class OyudentApi {
     }
     return body;
   }
+}
+
+/// The admin service exposes both a flat data list and nested list responses.
+class _ListPage {
+  _ListPage(Map<String, dynamic> body, String? branch) {
+    Object? value = body;
+    while (value is Map) {
+      final source = value;
+      final meta = source['meta'];
+      for (final section in [
+        source,
+        meta,
+        source['pagination'],
+        if (meta is Map) meta['pagination'],
+      ]) {
+        if (section is! Map) continue;
+        if (branch != null) _checkBranch(section, branch);
+        int? integer(Object? raw) => int.tryParse('$raw');
+        number ??= integer(
+          section['current_page'] ?? section['currentPage'] ?? section['page'],
+        );
+        last ??= integer(
+          section['last_page'] ??
+              section['lastPage'] ??
+              section['total_pages'] ??
+              section['totalPages'] ??
+              section['page_count'],
+        );
+        total ??= integer(
+          section['total_rows'] ??
+              section['totalRows'] ??
+              section['total_count'] ??
+              section['totalCount'] ??
+              section['total'],
+        );
+        final next =
+            section['next_page'] ??
+            section['nextPage'] ??
+            section['next_page_url'];
+        more |=
+            section['has_more'] == true ||
+            section['hasMore'] == true ||
+            section['has_next'] == true ||
+            (integer(next) ?? 0) > 0 ||
+            (next is String && next.contains('page='));
+      }
+      value =
+          source['items'] ??
+          source['data'] ??
+          source['rows'] ??
+          source['list'] ??
+          source['variants'];
+    }
+    if (value is List) rows = value;
+  }
+
+  void _checkBranch(Map section, String branch) {
+    final nested = section['branch'];
+    for (final entry in [section, if (nested is Map) nested]) {
+      for (final key in [
+        'branch_id',
+        'branchId',
+        'branchID',
+        if (entry == nested) 'id',
+      ]) {
+        final value = entry[key]?.toString().trim() ?? '';
+        if (value.isNotEmpty && value != branch) {
+          throw const FormatException('Жагсаалтын салбар зөрж байна.');
+        }
+      }
+    }
+    // Keep the enclosing name for the caller's branch-reference check even
+    // when the list is nested under data.items.
+    final name =
+        section['branch_name'] ??
+        section['branchName'] ??
+        (nested is Map ? nested['name'] ?? nested['branch_name'] : nested);
+    if (name is String && name.trim().isNotEmpty) {
+      branchName ??= name.trim();
+      if (branchName != name.trim()) {
+        throw const FormatException('Жагсаалтын салбар зөрж байна.');
+      }
+    }
+  }
+
+  String? branchName;
+  List<dynamic>? rows;
+  int? number, total, last;
+  bool more = false;
 }

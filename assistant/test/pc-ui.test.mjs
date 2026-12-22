@@ -1,91 +1,36 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {installationRequest,mountInstaller,mountPC,pcMode,useInWarehouse,warehouseOrigin} from '../public/pc.js';
+import {installationRequest,mountInstaller,pcMode,warehouseOrigin} from '../public/pc.js';
 import {insideBrowser,pickSource} from '../public/source.js';
 
 const supported={gpu:'NVIDIA GeForce RTX 3060 Laptop GPU',eligible:true,ai:false,internet:false,reason:''};
-function panel(initial,save){
- const dataset={},events=[],errors=[];
- const make=()=>({setAttribute(name,value){this[name]=value}});
- const nodes={};
- const host={...make(),isConnected:true,ownerDocument:{body:{dataset}},
-   querySelector(selector){return nodes[selector.slice(1)]??=make()}};
- mountPC({host,initial,save,changed:state=>events.push(state),notice:text=>errors.push(text)});
- return {host,nodes,events,errors,dataset};
-}
 
-test('PC defaults lock AI when hardware is unreported or under the minimum',async()=>{
+test('PC mode requires reported hardware support and explicit settings',()=>{
  const missing=pcMode();
  assert.equal(missing.ai,false);
  assert.equal(missing.internet,false);
  assert.match(missing.reason,/RTX 3060/);
- const {host,nodes,dataset,events}=panel({...supported,ai:true,gpu:'RTX 3050',eligible:false,reason:'3060 required'},()=>assert.fail());
- assert.match(host.innerHTML,/role="switch"/);
- assert.equal(nodes.pcGPU.textContent,'RTX 3050');
- assert.equal(nodes.pcHardware.textContent,'3060 required');
- assert.equal(nodes.pcAI.disabled,true);
- assert.equal(nodes.pcInternet.disabled,false);
- assert.equal(nodes.pcAI['aria-checked'],'false');
- assert.deepEqual(dataset,{internet:'off',ai:'off'});
- await nodes.pcAI.onclick();
- assert.deepEqual(events,[]);
-});
-
-test('AI and internet update independently and only after the PC confirms',async()=>{
- const requests=[];
- let complete;
- const view=panel(supported,settings=>new Promise(resolve=>{
-   requests.push(settings);
-   complete=()=>resolve({...supported,...settings});
- }));
- const {pcAI,pcInternet}=view.nodes;
- const first=pcAI.onclick();
- assert.equal(view.host['aria-busy'],'true');
- assert.equal(pcAI.disabled,true);
- assert.equal(pcInternet.disabled,true);
- assert.equal(view.dataset.ai,'off');
- await pcInternet.onclick();
- assert.deepEqual(requests,[{ai:true,internet:false}]);
- complete();await first;
- assert.deepEqual(view.dataset,{ai:'on',internet:'off'});
- assert.equal(pcAI['aria-checked'],'true');
- assert.equal(pcInternet['aria-checked'],'false');
- const second=pcInternet.onclick();
- complete();await second;
- assert.deepEqual(requests[1],{ai:true,internet:true});
- const third=pcAI.onclick();
- complete();await third;
- assert.deepEqual(requests[2],{ai:false,internet:true});
- assert.deepEqual(view.dataset,{ai:'off',internet:'on'});
- assert.equal(view.events.length,3);
- assert.equal(view.host['aria-busy'],'false');
- assert.deepEqual(view.errors,[]);
-});
-
-test('A rejected settings change preserves saved state and unlocks both switches',async()=>{
- const view=panel({...supported,ai:true},async()=>{throw Error('Job busy')});
- await view.nodes.pcAI.onclick();
- assert.deepEqual(view.dataset,{ai:'on',internet:'off'});
- assert.equal(view.nodes.pcAI.disabled,false);
- assert.equal(view.nodes.pcInternet.disabled,false);
- assert.deepEqual(view.events,[]);
- assert.deepEqual(view.errors,['Job busy']);
-});
-
-test('Only a saved, unmodified product ID is handed off to the loopback Warehouse',()=>{
- const calls=[];
- const frame={parent:{postMessage:(...args)=>calls.push(args)}};
- const draft={record:{id:'sample-id',name:'Private draft'},dirty:false,frame,referrer:'http://127.0.0.1:8781/products?branch=1'};
- assert.equal(useInWarehouse({...draft,dirty:true}),false);
- assert.equal(useInWarehouse({...draft,record:{}}),false);
- for(const referrer of ['','data:text/html,x','https://127.0.0.1.example/','http://foo@localhost','https://supplier.example/']){
-   assert.equal(warehouseOrigin(referrer),'');
-   assert.equal(useInWarehouse({...draft,referrer}),false);
+ const under=pcMode({...supported,ai:true,gpu:'RTX 3050',eligible:false,reason:'3060 required'});
+ assert.equal(under.gpu,'RTX 3050');
+ assert.equal(under.reason,'3060 required');
+ assert.equal(under.ai,false);
+ assert.equal(pcMode({...supported,eligible:'true',ai:true}).ai,false);
+ assert.equal(pcMode({...supported,ai:'true'}).ai,false);
+ assert.equal(pcMode({...supported,internet:'true'}).internet,false);
+ for(const ai of [false,true])for(const internet of [false,true]){
+   const mode={...supported,ai,internet};
+   assert.deepEqual(pcMode(mode),mode);
  }
- assert.equal(useInWarehouse(draft),true);
- assert.deepEqual(calls,[[{type:'oyudent-product-draft',id:'sample-id'},'http://127.0.0.1:8781']]);
- frame.parent=frame;
- assert.equal(useInWarehouse(draft),false);
+});
+
+test('Warehouse desktop parent is restricted to loopback origins',()=>{
+ for(const referrer of ['','data:text/html,x','https://127.0.0.1.example/',
+    'http://foo@localhost','https://supplier.example/','file://localhost/app']){
+   assert.equal(warehouseOrigin(referrer),'');
+ }
+ for(const origin of ['http://127.0.0.1:8781','http://localhost','https://[::1]:4443']){
+   assert.equal(warehouseOrigin(origin+'/products?branch=123'),origin);
+ }
 });
 
 test('The embedded editor never sends source requests to the outer WebView or opens links offline',async t=>{

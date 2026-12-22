@@ -16,6 +16,7 @@ import 'package:flutter/services.dart'
 import 'package:flutter/foundation.dart' show compute, kIsWeb;
 
 import 'services/invoice_excel.dart';
+import 'services/product_tools.dart';
 import 'services/pc_stub.dart'
     if (dart.library.js_interop) 'services/pc_web.dart';
 import 'services/box_photos_stub.dart'
@@ -49,6 +50,7 @@ part 'ui/login_page.dart';
 part 'ui/pi_import_panel.dart';
 part 'ui/pi_review.dart';
 part 'ui/product_pages.dart';
+part 'ui/product_assistance.dart';
 part 'ui/product_widgets.dart';
 part 'ui/receive_picker.dart';
 part 'ui/reference_page.dart';

@@ -1,3 +1,5 @@
+import {qualityChecks} from './public/quality.js';
+import {labelFields} from './public/label-data.js';
 import {readLabel} from './ocr.mjs';
 import {readPhoto} from './warehouse-files.mjs';
 import { addVariantFields, validateVariants, variantList } from './variants.mjs';
@@ -289,11 +291,27 @@ export function makeWarehouse(dir,call,deps={}){
     return p;
   }};
   async function dispatch(action,x){
+    if(action==='checkIdle'){
+      requireIdle();
+      if(changing||pending)throw Error('Барааны үйлдэл дуусаагүй байна.');
+      return {ok:true};
+    }
+    if(action==='quality')return {hints:qualityChecks(x)};
+    if(action==='labelFields')return labelFields(x.text);
+    if(action==='markRegistered'){
+      if(typeof x.productId!=='string'||!x.productId.trim())throw Error('Барааны дугаар дутуу байна.');
+      return db.update(d=>{
+        const r=d.records.find(r=>r.id===x.id);
+        if(!r||r.revision!==x.revision||r.warehouseProductId)throw Error('Ноорог өөрчлөгдсөн байна.');
+        r.warehouseProductId=x.productId;
+        return {ok:true};
+      });
+    }
     if(action==='readLabel'){
       if(!pendingPhotos.has(x.file)&&!db.get().records.some(r=>r.photos?.some(p=>p.file===x.file)))
         throw Error('Select an attached photo.');
       const {text}=await (deps.labelOCR||readLabel)(readPhoto(dir,x.file));
-      return {text};
+      return {text,...labelFields(text)};
     }
     if(action==='search')return deps.search(x.query,'warehouse');
     if(action==='inspect')return inspect(x.url,'warehouse',deps.read);
@@ -408,12 +426,12 @@ export function makeWarehouse(dir,call,deps={}){
       throw new Error('Check the source, Mongolian name and both descriptions before approval.');
     const id=db.update(d=>{
       const old=x.id?d.records.find(o=>o.id===x.id):null;
-      if(x.id&&(!old||old.revision!==x.revision))throw new Error('A newer copy exists. Reload before you edit.');
+      if(x.id&&(!old||old.warehouseProductId||old.revision!==x.revision))throw new Error('A newer copy exists. Reload before you edit.');
       const key=s=>s.toLowerCase().replaceAll(/\s+/g,'');
       if(item.ref && d.records.some(r=>r.id!==x.id&&key(r.brand)===key(item.brand)&&key(r.ref)===key(item.ref)))
         throw new Error('A record already has this manufacturer and reference. Open it to edit.');
       const record={...item,id:old?.id||randomUUID(),revision:(old?.revision||0)+1,updated:now(),approved:approve?now():null};
-      if(old?.variants&&x.variants===undefined)throw Error('Reopen Warehouse AI before editing a product with variants.');
+      if(old?.variants&&x.variants===undefined)throw Error('Reopen the product in Бараа before editing its variants.');
       if(old?.example)record.example=true;
       if(old?.importNote)record.importNote=old.importNote;
       const scan=scans.get(x.scan);

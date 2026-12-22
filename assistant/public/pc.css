@@ -4,29 +4,6 @@ body[data-internet=off] :is([data-online],#brandBar,#chinese,#research,#photoLoa
  [data-lrn^="prepare:"]){display:none!important}
 body[data-ai=off] :is([data-ai-only],#model,#fresh){display:none!important}
 .warehouse header>.wrap{gap:10px;padding-block:12px}
-#pc,#pc .pc-switches{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-#pc{min-width:0;flex:1 1 425px}
-#pc .pc-switches{gap:5px}
-.warehouse #pc button{
- display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:7px 10px;
- background:#fff;border:1px solid var(--line);border-radius:10px;
- color:var(--ink);font-size:13px;font-weight:600
-}
-.warehouse #pc button::before{
- content:"";display:block;width:31px;height:18px;border-radius:18px;
- background:radial-gradient(circle at 9px 50%,white 6px,transparent 7px),#788e95
-}
-.warehouse #pc button[aria-checked=true]{color:#005f55;border-color:#addace;background:#edf9f6}
-.warehouse #pc button[aria-checked=true]::before{
- background:radial-gradient(circle at 22px 50%,white 6px,transparent 7px),var(--brand)
-}
-.warehouse #pc button:disabled{opacity:1;color:var(--muted);background:#f4f7f8;cursor:not-allowed}
-.warehouse #pc button:enabled:hover{border-color:var(--brand)}
-.warehouse #pc[aria-busy=true] button{cursor:progress}
-.pc-status{flex:1 1 225px;font-size:12px;line-height:1.45;color:var(--muted);overflow-wrap:anywhere}
-#pcGPU{color:var(--ink);font-weight:600}
-#pcNetwork::before{content:" · "}
-#pcHardware{display:block}
 .warehouse .pc-header-tools{gap:3px}
 .warehouse .pc-header-tools button:enabled:hover{background:var(--soft)}
 .warehouse #new{background:var(--brand);color:#fff}
@@ -35,14 +12,11 @@ body[data-ai=off] :is([data-ai-only],#model,#fresh){display:none!important}
 .warehouse .blank p{max-width:46ch;margin:5px auto;font-size:14px}
 .warehouse .blank .startBox{width:50px;height:50px}
 .warehouse #overview:has(#startLocalNew) .under{display:none}
-#whUseDraft{display:inline-flex;align-items:center;gap:7px}
-#whUseDraft:disabled{white-space:normal}
 .warehouse .row>*{min-width:0}
 .warehouse dialog{overflow-wrap:anywhere}
 .warehouse :focus-visible{outline:3px solid #238473;outline-offset:2px}
 @media(max-width:930px){
  .warehouse header>.wrap{padding-block:9px;gap:6px}
- #pc{flex-basis:100%}
  .warehouse .pc-header-tools{width:100%;row-gap:5px}
  .warehouse .pc-header-tools button{padding:8px}
  .warehouse .tools #model{white-space:normal;overflow-wrap:anywhere}
@@ -64,9 +38,6 @@ body[data-ai=off] :is([data-ai-only],#model,#fresh){display:none!important}
  .warehouse .listView .tileState{text-align:right}
 }
 @media(max-width:500px){
- #pc{gap:6px}
- #pc .pc-switches{width:100%;flex-wrap:nowrap}
- .warehouse #pc button{flex:1;justify-content:center;min-height:42px}
  .warehouse .pc-header-tools{gap:0}
  .warehouse .pc-header-tools button{padding-inline:7px}
  .warehouse .pc-header-tools svg{display:none}

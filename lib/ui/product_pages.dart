@@ -2,7 +2,7 @@ part of '../main.dart';
 
 class ProductsPage extends StatefulWidget {
   final List<_ProductGroup> groups;
-  final Future<String?> Function(bool signedIn)? openWorkspace;
+  final ProductTools? tools;
   final String warehouse, branch;
   final List<_Row> branches;
   final String apiToken;
@@ -11,7 +11,7 @@ class ProductsPage extends StatefulWidget {
   const ProductsPage({
     super.key,
     required this.groups,
-    this.openWorkspace,
+    this.tools,
     required this.warehouse,
     required this.branch,
     required this.branches,
@@ -24,54 +24,195 @@ class ProductsPage extends StatefulWidget {
   State<ProductsPage> createState() => _ProductsPageState();
 }
 
+class _OfflineProducts extends StatelessWidget {
+  const _OfflineProducts();
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('Бараа · Офлайн'),
+      actions: [
+        TextButton.icon(
+          onPressed: () => openOfflineCount(),
+          icon: const Icon(Icons.playlist_add_check),
+          label: const Text('CSV тооллого'),
+        ),
+      ],
+    ),
+    body: SafeArea(
+      child: ProductsPage(
+        groups: const [],
+        warehouse: 'Энэ компьютер',
+        branch: '',
+        branches: const [],
+        apiToken: '',
+        stockFor: (_) => 0,
+        onReload: () async {},
+      ),
+    ),
+  );
+}
+
 class _ProductsPageState extends State<ProductsPage> {
   final searchController = TextEditingController();
   String query = '';
-  bool openingWorkspace = false;
+  bool get offline => widget.apiToken.isEmpty;
+  late final tools =
+      widget.tools ?? (pcAvailable ? ProductTools(widget.branch) : null);
+  _Row? settings;
+  List<_Row> drafts = [];
+  String? pcError;
+  bool loadingPC = false;
+  String filter = 'all';
+  int refreshId = 0;
 
-  Future<void> _workspace() async {
-    if (openingWorkspace) return;
-    setState(() => openingWorkspace = true);
-    final branch = widget.branch;
-    final token = widget.apiToken;
+  @override
+  void initState() {
+    super.initState();
+    if (tools != null) _refreshPC();
+  }
+
+  Future<void> _refreshPC() async {
+    final current = ++refreshId;
+    setState(() {
+      loadingPC = true;
+      pcError = null;
+    });
     try {
-      final id = await (widget.openWorkspace ?? openPC)(token.isNotEmpty);
-      if (!mounted || id == null || token.isEmpty) return;
-      if (!RegExp(r'^[a-zA-Z0-9_-]{1,96}$').hasMatch(id))
-        throw const FormatException();
-      final result = await http
-          .post(
-            Uri.base
-                .resolve('/warehouse-pc')
-                .replace(queryParameters: {'draft': id}),
-            headers: {'X-Warehouse-PC': '1'},
-          )
-          .timeout(const Duration(seconds: 30));
-      if (result.statusCode != 200) throw const FormatException();
-      final draft = jsonDecode(utf8.decode(result.bodyBytes)) as _Row;
-      if (!mounted || widget.branch != branch || widget.apiToken != token)
+      final data = await tools!.call('products');
+      if (!mounted || current != refreshId) return;
+      setState(() {
+        settings = data['pc'] as _Row;
+        drafts = _asMapList(data['records']);
+        if (drafts.isEmpty && filter == 'draft') filter = 'all';
+      });
+    } catch (e) {
+      if (mounted && current == refreshId)
+        setState(() => pcError = 'Компьютерын хэрэгслүүд ачаалагдсангүй.');
+    } finally {
+      if (mounted && current == refreshId) setState(() => loadingPC = false);
+    }
+  }
+
+  Future<void> _edit({
+    String? productId,
+    String? draftId,
+    bool unassigned = false,
+    _Row? suggestion,
+  }) async {
+    _Row? draft;
+    if (draftId != null) {
+      try {
+        draft = await (unassigned ? const ProductTools('') : tools!).call(
+          'draft',
+          {'id': draftId},
+        );
+      } catch (_) {
+        if (mounted)
+          _notice(
+            context,
+            'Нооргийг нээж чадсангүй. Жагсаалтыг шинэчилнэ үү.',
+            failed: true,
+          );
         return;
-      final created = await showDialog<bool>(
+      }
+    }
+    if (!mounted) return;
+    final live = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _ProductCreateDialog(
+        branch: widget.branch,
+        branches: widget.branches,
+        apiToken: widget.apiToken,
+        boxProducts: widget.groups.expand((g) => g.lines),
+        pcDraft: draft,
+        suggestion: suggestion,
+        editId: productId,
+        tools: tools,
+        pcSettings: settings,
+        unassigned: unassigned,
+      ),
+    );
+    if (!mounted) return;
+    if (live == true) {
+      await widget.onReload();
+      if (!mounted) return;
+    }
+    if (tools != null) await _refreshPC();
+  }
+
+  Future<void> _unassigned() async {
+    try {
+      final data = await const ProductTools('').call('products');
+      if (!mounted) return;
+      final rows = _asMapList(data['records']);
+      if (rows.isEmpty) {
+        _notice(context, 'Салбар сонгоогүй үед хадгалсан ноорог алга.');
+        return;
+      }
+      final id = await showDialog<String>(
         context: context,
-        builder: (_) => _ProductCreateDialog(
-          branch: branch,
-          branches: widget.branches,
-          apiToken: token,
-          boxProducts: widget.groups.expand((g) => g.lines),
-          pcDraft: draft,
+        builder: (ctx) => SimpleDialog(
+          title: Text('Офлайн нооргийг ${widget.warehouse} салбарт нээх'),
+          children: [
+            for (final r in rows)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(ctx, r['id']),
+                child: Text(_joinFields([r['title'], r['ref']])),
+              ),
+          ],
         ),
       );
-      if (created == true && mounted) await widget.onReload();
+      if (id != null && mounted) await _edit(draftId: id, unassigned: true);
     } catch (_) {
-      if (mounted)
-        _notice(
-          context,
-          'Нооргийг нээж чадсангүй. Warehouse AI цэснээс дахин сонгоно уу.',
-          failed: true,
-        );
-    } finally {
-      if (mounted) setState(() => openingWorkspace = false);
+      if (mounted) _notice(context, 'Офлайн ноорог нээгдсэнгүй.', failed: true);
     }
+  }
+
+  Future<void> _extra(String tool) async {
+    if (tool == 'excel') {
+      final changed = await showDialog<bool>(
+        context: context,
+        builder: (_) => _ProductBulkImportDialog(
+          apiToken: widget.apiToken,
+          branch: widget.branch,
+          location: widget.warehouse,
+        ),
+      );
+      if (mounted && changed == true) await widget.onReload();
+      return;
+    }
+    if (tool == 'offline') {
+      await _unassigned();
+      return;
+    }
+    if (tool == 'settings') {
+      final prefs = await showDialog<_Row>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => _ProductPreferences(tools: tools!, initial: settings!),
+      );
+      if (mounted && prefs != null) setState(() => settings = prefs);
+      return;
+    }
+    try {
+      final value = await productTool(widget.branch, tool, '{}');
+      if (!mounted) return;
+      if (tool == 'brand' && value != null) {
+        final record = jsonDecode(value) as _Row;
+        if (record['id'] is String) {
+          await _edit(draftId: record['id']);
+          return;
+        }
+        if (record['title'] != null) {
+          await _edit(suggestion: record);
+          return;
+        }
+      }
+    } catch (_) {
+      if (mounted) _notice(context, 'Хэрэгслийг нээж чадсангүй.', failed: true);
+    }
+    if (mounted) await _refreshPC();
   }
 
   @override
@@ -80,206 +221,307 @@ class _ProductsPageState extends State<ProductsPage> {
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final filtered = widget.groups
-        .where((g) => g.matches(query.toLowerCase()))
-        .toList();
-    return Column(
-      children: [
-        _TopBar(
-          title: 'Бараа',
-          subtitle: widget.warehouse,
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
+  Widget menu() {
+    PopupMenuItem<String> item(String value, IconData icon, String title) =>
+        PopupMenuItem(
+          value: value,
+          child: Row(
             children: [
-              if (pcAvailable || widget.openWorkspace != null) ...[
-                OutlinedButton.icon(
-                  onPressed: openingWorkspace ? null : _workspace,
-                  icon: const Icon(Icons.auto_awesome_outlined, size: 17),
-                  label: const Text('Warehouse AI'),
-                ),
-                const SizedBox(width: 8),
-              ],
-              OutlinedButton.icon(
-                onPressed: widget.apiToken.isEmpty
-                    ? null
-                    : () async {
-                        final created = await showDialog<bool>(
-                          context: context,
-                          builder: (_) => _ProductCreateDialog(
-                            branch: widget.branch,
-                            branches: widget.branches,
-                            apiToken: widget.apiToken,
-                            boxProducts: widget.groups.expand((g) => g.lines),
-                          ),
-                        );
-                        if (created == true) await widget.onReload();
-                      },
-                icon: const Icon(Icons.add, size: 17),
-                label: const Text('Бараа нэмэх'),
-              ),
-              const SizedBox(width: 8),
-              FilledButton.icon(
-                onPressed: () => showDialog<void>(
-                  context: context,
-                  builder: (_) =>
-                      _ProductBulkImportDialog(apiToken: widget.apiToken),
-                ),
-                icon: const Icon(Icons.upload_file_outlined, size: 17),
-                label: const Text('Бараа импортлох'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: green,
-                  foregroundColor: deepSpace,
-                ),
-              ),
+              Icon(icon, size: 19, color: green),
+              const SizedBox(width: 12),
+              Flexible(child: Text(title)),
             ],
           ),
-        ),
-        Expanded(
-          child: CustomScrollView(
-            slivers: [
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(26, 26, 26, 0),
-                sliver: SliverList.list(
+        );
+    return PopupMenuButton<String>(
+      tooltip: 'Барааны хэрэгслүүд',
+      icon: const Icon(Icons.more_horiz_rounded),
+      onSelected: _extra,
+      itemBuilder: (_) => [
+        if (!offline)
+          item('excel', Icons.upload_file_outlined, 'Бараа импортлох'),
+        if (settings != null) ...[
+          if (!offline)
+            item(
+              'offline',
+              Icons.offline_bolt_outlined,
+              'Офлайн ноорог оруулах',
+            ),
+          if (settings!['internet'] == true)
+            item('brand', Icons.travel_explore, 'Брэндээр импортлох'),
+          item('terms', Icons.menu_book_outlined, 'Нэр томьёо'),
+          item('learning', Icons.school_outlined, 'Сургалт ба засвар'),
+          item('export', Icons.ios_share_outlined, 'Файл экспортлох'),
+        ],
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final search = query.toLowerCase();
+    final results = widget.groups
+        .where((g) => search.isEmpty || g.matches(search))
+        .toList();
+    final present = results.where((g) => g.branchQuantity > 0).length;
+    final filtered = results
+        .where(
+          (g) => switch (filter) {
+            'stock' => g.branchQuantity > 0,
+            'empty' => g.branchQuantity <= 0,
+            'draft' => false,
+            _ => true,
+          },
+        )
+        .toList();
+    final pending = drafts
+        .where(
+          (d) => _searchTerms(search).every(
+            [
+              d['title'],
+              d['mnName'],
+              d['ref'],
+              d['brand'],
+              d['barcode'],
+              d['codes'],
+            ].whereType<Object>().join(' ').toLowerCase().contains,
+          ),
+        )
+        .toList();
+    final local = offline || filter == 'draft' || filter == 'all'
+        ? pending
+        : <_Row>[];
+    return LayoutBuilder(
+      builder: (context, limits) {
+        final wide = limits.maxWidth >= 780;
+        final pad = wide ? 22.0 : 12.0;
+        Widget chip(String value, String label, int count) => Padding(
+          padding: const EdgeInsets.only(right: 6),
+          child: ChoiceChip(
+            label: Text('$label  $count'),
+            showCheckmark: false,
+            labelStyle: TextStyle(
+              fontWeight: FontWeight.w600,
+              fontSize: 13,
+              color: filter == value ? green : muted,
+            ),
+            backgroundColor: Colors.white,
+            selectedColor: activeSurface,
+            selected: filter == value,
+            onSelected: (_) => setState(() => filter = value),
+          ),
+        );
+        final create = FilledButton.icon(
+          onPressed: offline && settings == null ? null : () => _edit(),
+          icon: const Icon(Icons.add, size: 20),
+          label: const Text('Бараа нэмэх'),
+        );
+        final actions = Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (settings != null)
+              IconButton(
+                tooltip: settings!['ai'] == true
+                    ? 'PC AI асаалттай'
+                    : 'AI ба холболт',
+                icon: Icon(
+                  Icons.tune_rounded,
+                  color: settings!['ai'] == true ? green : muted,
+                ),
+                onPressed: () => _extra('settings'),
+              ),
+            create,
+            if (!offline || settings != null) menu(),
+          ],
+        );
+        final searchBox = TextField(
+          controller: searchController,
+          onChanged: (value) => setState(() => query = value.trim()),
+          decoration: InputDecoration(
+            hintText: wide
+                ? 'Нэр, REF, баркод, лот, нэхэмжлэхийн дугаар…'
+                : 'Нэр, баркод, нэхэмжлэх…',
+            filled: true,
+            fillColor: Colors.white,
+            prefixIcon: const Icon(Icons.search_rounded),
+            suffixIcon: query.isNotEmpty
+                ? IconButton(
+                    tooltip: 'Хайлтыг арилгах',
+                    onPressed: () {
+                      searchController.clear();
+                      setState(() => query = '');
+                    },
+                    icon: const Icon(Icons.close),
+                  )
+                : cameraScanAvailable
+                ? IconButton(
+                    tooltip: 'Камераар код уншуулах',
+                    icon: const Icon(Icons.qr_code_scanner),
+                    onPressed: () async {
+                      final code = await scanCameraCode();
+                      if (!mounted || code == null) return;
+                      searchController.text = code;
+                      setState(() => query = code);
+                    },
+                  )
+                : null,
+          ),
+        );
+        return Padding(
+          padding: EdgeInsets.fromLTRB(pad, 6, pad, 12),
+          child: Column(
+            children: [
+              if (wide)
+                Row(
                   children: [
-                    Row(
-                      children: [
-                        const Expanded(
-                          child: Text(
-                            'Агуулахын бараа',
-                            style: TextStyle(
-                              color: ink,
-                              fontSize: 17,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        Text(
-                          '${filtered.length} бараа',
-                          style: const TextStyle(color: muted, fontSize: 11),
-                        ),
-                      ],
+                    Expanded(child: searchBox),
+                    const SizedBox(width: 14),
+                    actions,
+                  ],
+                )
+              else ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        offline ? '' : widget.warehouse,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: searchController,
-                            onChanged: (value) =>
-                                setState(() => query = value.trim()),
-                            decoration: InputDecoration(
-                              hintText: 'Монгол, англи нэр, лавлах дугаар, баркод, үйлдвэрлэгчээр хайх…',
-                              prefixIcon: const Icon(Icons.search),
-                              suffixIcon: query.isEmpty
-                                  ? null
-                                  : IconButton(
-                                      tooltip: 'Хайлтыг арилгах',
-                                      onPressed: () {
-                                        searchController.clear();
-                                        setState(() => query = '');
-                                      },
-                                      icon: const Icon(Icons.close),
-                                    ),
-                            ),
-                          ),
-                        ),
-                        if (cameraScanAvailable)
-                          IconButton(
-                            tooltip: 'Камераар код уншуулах',
-                            icon: const Icon(Icons.qr_code_scanner),
-                            onPressed: () async {
-                              final code = await scanCameraCode();
-                              if (!mounted || code == null) return;
-                              searchController.text = code;
-                              setState(() => query = code);
-                            },
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    if (MediaQuery.sizeOf(context).width >= 650)
-                      const _InventoryHeader(),
-                    const Divider(height: 1),
+                    actions,
                   ],
                 ),
-              ),
-              SliverPadding(
-                padding: const EdgeInsets.symmetric(horizontal: 26),
-                sliver: SliverList.builder(
-                  itemCount: filtered.length,
-                  itemBuilder: (_, index) {
-                    final group = filtered[index];
-                    final product = group.product;
-                    return Row(
-                      children: [
-                        Expanded(
-                          child: InkWell(
-                            onTap: group.multiple
-                                ? () => showDialog<Product>(
-                                    context: context,
-                                    builder: (_) => _StockOptions(
-                                      group: group,
-                                      query: query,
-                                      stockFor: widget.stockFor,
-                                      selectable: false,
-                                    ),
-                                  )
-                                : null,
-                            child: _InventoryRow(
-                              group: group,
-                              quantity: product.apiStock == null
-                                  ? widget.stockFor(product)
-                                  : group.branchQuantity,
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'Бараа засах',
-                          icon: const Icon(Icons.edit_outlined),
-                          onPressed: product.apiStock == null
-                              ? null
-                              : () async {
-                                  final id =
-                                      product.apiStock!['product_id'] ??
-                                      product.apiStock!['id'];
-                                  if (id == null) return;
-                                  if (await showDialog<bool>(
-                                        context: context,
-                                        builder: (_) => _ProductCreateDialog(
-                                          branch: widget.branch,
-                                          branches: widget.branches,
-                                          apiToken: widget.apiToken,
-                                          editId: id.toString(),
-                                        ),
-                                      ) ==
-                                      true)
-                                    await widget.onReload();
-                                },
-                        ),
-                      ],
-                    );
-                  },
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: Center(
-                    child: Text(
-                      query.isEmpty
-                          ? 'Монгол, англи нэр, лавлах дугаар, баркод эсвэл үйлдвэрлэгчээр хайна уу'
-                          : '«$query» хайлтаар ${filtered.length} бараа олдлоо',
-                      style: TextStyle(color: muted, fontSize: 11),
+                const SizedBox(height: 8),
+                searchBox,
+              ],
+              if (pcError != null)
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        pcError!,
+                        style: const TextStyle(color: warningInk),
+                      ),
                     ),
+                    TextButton(
+                      onPressed: _refreshPC,
+                      child: const Text('Дахин оролдох'),
+                    ),
+                  ],
+                ),
+              if (loadingPC) const LinearProgressIndicator(minHeight: 2),
+              if (!offline)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        children: [
+                          chip('all', 'Бүгд', results.length + pending.length),
+                          chip('stock', 'Үлдэгдэлтэй', present),
+                          chip(
+                            'empty',
+                            'Үлдэгдэлгүй',
+                            results.length - present,
+                          ),
+                          if (drafts.isNotEmpty)
+                            chip('draft', 'Ноорог', pending.length),
+                        ],
+                      ),
+                    ),
+                  ),
+                )
+              else
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Text(
+                    'Нооргийг энэ компьютер дээр хадгална. Нэвтэрсний дараа салбараа сонгож бүртгэнэ.',
+                    style: TextStyle(color: muted),
+                  ),
+                ),
+              Expanded(
+                child: Material(
+                  color: Colors.white,
+                  shape: _panelShape,
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    children: [
+                      if (wide && filtered.isNotEmpty) const _InventoryHeader(),
+                      Expanded(
+                        child: filtered.isEmpty && local.isEmpty
+                            ? Center(
+                                child: Text(
+                                  query.isNotEmpty
+                                      ? 'Тохирох бараа олдсонгүй.'
+                                      : offline
+                                      ? 'Хадгалсан ноорог алга.'
+                                      : 'Энэ шүүлтэд тохирох бараа алга.',
+                                  style: const TextStyle(color: muted),
+                                ),
+                              )
+                            : ListView.separated(
+                                key: ValueKey((widget.branch, filter, query)),
+                                itemCount: filtered.length + local.length,
+                                separatorBuilder: (_, _) =>
+                                    const Divider(height: 1, color: _rule),
+                                itemBuilder: (_, index) {
+                                  if (index < local.length) {
+                                    final r = local[index];
+                                    return ListTile(
+                                      leading: const Icon(
+                                        Icons.edit_note_rounded,
+                                        color: green,
+                                      ),
+                                      title: Text(r['title'] ?? ''),
+                                      subtitle: Text(
+                                        _joinFields([
+                                          'Ноорог',
+                                          r['brand'],
+                                          r['ref'],
+                                          r['barcode'],
+                                        ]),
+                                      ),
+                                      trailing: const Icon(Icons.chevron_right),
+                                      onTap: () => _edit(draftId: r['id']),
+                                    );
+                                  }
+                                  final g = filtered[index - local.length],
+                                      p = g.product;
+                                  final id =
+                                      (p.apiStock?['product_id'] ??
+                                              p.apiStock?['id'])
+                                          ?.toString();
+                                  return _InventoryRow(
+                                    group: g,
+                                    quantity: g.branchQuantity,
+                                    wide: wide,
+                                    edit: id == null
+                                        ? null
+                                        : () => _edit(productId: id),
+                                    details: () => showDialog<Product>(
+                                      context: context,
+                                      builder: (_) => _StockOptions(
+                                        group: g,
+                                        query: query,
+                                        stockFor: widget.stockFor,
+                                        selectable: false,
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                      ),
+                    ],
                   ),
                 ),
               ),
             ],
           ),
-        ),
-      ],
+        );
+      },
     );
   }
 }
@@ -292,7 +534,10 @@ class _ProductCreateDialog extends StatefulWidget {
   final String? seedName, seedReference;
   final Iterable<Product>? boxProducts;
   final _BoxRequest? inboxRequest;
-  final _Row? pcDraft;
+  final _Row? pcDraft, suggestion;
+  final ProductTools? tools;
+  final _Row? pcSettings;
+  final bool unassigned;
   final int? requestId;
   final ValueChanged<String>? onCreated;
   const _ProductCreateDialog({
@@ -305,6 +550,10 @@ class _ProductCreateDialog extends StatefulWidget {
     this.boxProducts,
     this.inboxRequest,
     this.pcDraft,
+    this.suggestion,
+    this.tools,
+    this.pcSettings,
+    this.unassigned = false,
     this.requestId,
     this.onCreated,
   });
@@ -318,6 +567,19 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
   final mongolianName = TextEditingController();
   final code = TextEditingController();
   final description = TextEditingController();
+  final english = TextEditingController(),
+      source = TextEditingController(),
+      packaging = TextEditingController(),
+      dimensions = TextEditingController();
+  bool pcBusy = false, approveTranslation = false;
+  int suggestionRevision = 0;
+  String productURL = '';
+  String? pcMessage;
+  _Row? generated;
+  void _update(VoidCallback change) {
+    if (mounted) setState(change);
+  }
+
   final productSearch = TextEditingController();
   final variants = <_NewProductVariant>[_NewProductVariant()];
   Map<String, dynamic>? original;
@@ -339,7 +601,14 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
     super.initState();
     name.text = widget.seedName ?? '';
     code.text = widget.seedReference ?? '';
-    _loadReferences();
+    if (offline) {
+      if (widget.pcDraft case final draft?) _applyLocalDraft(draft);
+      if (widget.suggestion case final suggestion?)
+        _useToolFields(suggestion, 'search');
+      loading = false;
+    } else {
+      _loadReferences();
+    }
   }
 
   @override
@@ -348,6 +617,10 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
     mongolianName.dispose();
     code.dispose();
     description.dispose();
+    english.dispose();
+    source.dispose();
+    packaging.dispose();
+    dimensions.dispose();
     productSearch.dispose();
     for (final v in variants) v.dispose();
     super.dispose();
@@ -383,11 +656,11 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
   Future<void> _loadReferences() async {
     try {
       final values = await Future.wait([
-        api.get('/ref-data/PRODUCT_CATEGORY'),
-        api.get('/partner/list?no_paginate=1'),
-        api.get('/ref-data/PRODUCT_UNIT'),
-        api.get('/ref-data/PRODUCT_COLOR'),
-        api.get('/ref-data/PRODUCT_SIZE'),
+        api.get('/ref-data/PRODUCT_CATEGORY?$branchQuery'),
+        api.get('/partner/list?no_paginate=1&$branchQuery'),
+        api.get('/ref-data/PRODUCT_UNIT?$branchQuery'),
+        api.get('/ref-data/PRODUCT_COLOR?$branchQuery'),
+        api.get('/ref-data/PRODUCT_SIZE?$branchQuery'),
       ]);
       if (widget.editId != null) {
         final response = await api.get(
@@ -397,7 +670,7 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
         final data = Map<String, dynamic>.from(response['data'] as Map);
         if (data['id']?.toString() != widget.editId ||
             !allowed(data) ||
-            !_asMapList(data['variants']).every(allowed))
+            !allowed(response))
           throw StateError('Барааг таньж чадсангүй.');
         name.text = data['name'] ?? '';
         mongolianName.text = data['mnName'] ?? '';
@@ -406,7 +679,7 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
         categoryCode = data['categoryCode'];
         supplierCode = data['supplierCode'];
         variants.removeLast().dispose();
-        for (final row in _asMapList(data['variants'])) {
+        for (final row in _asMapList(data['variants']).where(allowed)) {
           final variant = _NewProductVariant()..original = row;
           variant.barcode.text = row['barCode'] ?? '';
           variant.weight.text = (row['weight'] ?? '').toString();
@@ -415,16 +688,19 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
           variant.unitCode = row['unitCode'];
           variants.add(variant);
         }
+        if (variants.isEmpty) variants.add(_NewProductVariant());
         original = data;
       }
       if (!mounted) return;
       setState(() {
-        categories = _asMapList(values[0]['data']);
-        suppliers = _asMapList(values[1]);
-        units = _asMapList(values[2]['data']);
-        colors = _asMapList(values[3]['data']);
-        sizes = _asMapList(values[4]['data']);
+        categories = _asMapList(values[0]['data']).where(allowed).toList();
+        suppliers = _asMapList(values[1]).where(allowed).toList();
+        units = _asMapList(values[2]['data']).where(allowed).toList();
+        colors = _asMapList(values[3]['data']).where(allowed).toList();
+        sizes = _asMapList(values[4]['data']).where(allowed).toList();
         if (widget.pcDraft case final draft?) _applyLocalDraft(draft);
+        if (widget.suggestion case final suggestion?)
+          _useToolFields(suggestion, 'search');
         if (widget.inboxRequest != null)
           _applyFields(widget.inboxRequest!.fields);
         loading = false;
@@ -447,6 +723,7 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
     String? choice(List<_Row> options, Object? value) {
       final key = text(value);
       if (key.isEmpty) return null;
+      if (offline) return key;
       final match = options
           .where(
             (option) =>
@@ -492,10 +769,12 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
     name.text = text(draft['title']);
     code.text = text(draft['ref']);
     mongolianName.text = text(draft['mnName']);
-    description.text = [
-      draft['mn'],
-      draft['en'],
-    ].map(text).where((s) => s.isNotEmpty).toSet().join('\n\n');
+    description.text = text(draft['mn']);
+    english.text = text(draft['en']);
+    source.text = text(draft['source']);
+    dimensions.text = text(draft['dimensions']);
+    packaging.text = text(draft['packaging']);
+    productURL = text(draft['url']);
     categoryCode = choice(
       categories,
       draft['categoryCode'] ?? draft['category'],
@@ -783,6 +1062,13 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
     String? selected,
     ValueChanged<String?> select,
   ) {
+    if (offline)
+      return TextFormField(
+        key: ValueKey((label, suggestionRevision)),
+        initialValue: selected,
+        decoration: InputDecoration(labelText: label),
+        onChanged: select,
+      );
     final current = options
         .where((item) => _codeOf(item) == selected)
         .firstOrNull;
@@ -799,7 +1085,7 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
             .firstOrNull ??
         '';
     return Autocomplete<Map<String, dynamic>>(
-      key: ValueKey((label, requestFields)),
+      key: ValueKey((label, requestFields, suggestionRevision)),
       initialValue: TextEditingValue(
         text: current == null ? '' : nameOf(current),
       ),
@@ -876,10 +1162,10 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
       return;
     }
     try {
-      final result = await api.post('/product/variant/barcode/generate', {
-        'supplierCode': supplierCode,
-        'categoryCode': categoryCode,
-      });
+      final result = await api.post(
+        '/product/variant/barcode/generate?$branchQuery',
+        {'supplierCode': supplierCode, 'categoryCode': categoryCode},
+      );
       final data = result['data'];
       var barcode = data is Map
           ? (data['barcode'] ?? '').toString()
@@ -905,8 +1191,22 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
   }
 
   bool reviewLocked = false;
+  // Product edits must never replay balances or variants from a branch response.
+  _Row _productMetadata(_Row data) => Map.of(data)
+    ..removeWhere(
+      (key, _) => const {
+        'variants',
+        'warehouseStock',
+        'warehouse_stock',
+        'warehouseStocks',
+        'stocks',
+        'stockQuantity',
+        'stock_quantity',
+      }.contains(key),
+    );
+
   Future<void> _save() async {
-    if (saving || reviewLocked) return;
+    if (localPending || reviewLocked || offline) return;
     if ((!addVariantToExisting && name.text.trim().isEmpty) ||
         (addVariantToExisting && (selectedExistingProductId ?? '').isEmpty) ||
         (categoryCode ?? '').isEmpty ||
@@ -939,13 +1239,16 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
       }
       var productId = selectedExistingProductId;
       if (!addVariantToExisting) {
-        final product = await api.post('/product/', {
-          ...?original,
+        final product = await api.post('/product/?$branchQuery', {
+          if (original != null) ..._productMetadata(original!),
           'id': widget.editId ?? '',
           'name': name.text.trim(),
           'mnName': mongolianName.text.trim(),
           'code': code.text.trim(),
-          'description': description.text.trim(),
+          'description': [
+            description.text.trim(),
+            english.text.trim(),
+          ].where((s) => s.isNotEmpty).toSet().join('\n\n'),
           'categoryCode': categoryCode,
           'supplierCode': supplierCode,
           if (original == null) 'countryCode': '',
@@ -966,23 +1269,27 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
         throw Exception('Бараа үүссэн боловч системээс дугаар нь ирсэнгүй.');
       if (!addVariantToExisting && productImage != null) {
         await api.uploadImage(
-          '/product/image',
+          '/product/image?$branchQuery',
           fields: {'productId': productId},
           image: productImage!,
         );
       }
       for (final variant in variants) {
-        final variantResponse = await api.post('/product/variant/', {
-          ...?variant.original,
-          'productId': productId,
-          'id': variant.original?['id'] ?? '',
-          'barCode': variant.barcode.text.trim(),
-          'weight': variant.weight.text.trim(),
-          'colorCode': variant.colorCode ?? '',
-          'sizeCode': variant.sizeCode ?? '',
-          'unitCode': variant.unitCode ?? '',
-          'warehouseStock': variant.original?['warehouseStock'] ?? [],
-        });
+        final variantResponse = await api.post(
+          '/product/variant/?$branchQuery',
+          {
+            if (variant.original != null)
+              ..._productMetadata(variant.original!),
+            'productId': productId,
+            'id': variant.original?['id'] ?? '',
+            'barCode': variant.barcode.text.trim(),
+            'weight': variant.weight.text.trim(),
+            'colorCode': variant.colorCode ?? '',
+            'sizeCode': variant.sizeCode ?? '',
+            'unitCode': variant.unitCode ?? '',
+            if (variant.original == null) 'warehouseStock': [],
+          },
+        );
         final variantData = variantResponse['data'];
         final variantId =
             variant.original?['id']?.toString() ??
@@ -993,7 +1300,7 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
             variantId != null &&
             variantId.isNotEmpty) {
           await api.uploadImage(
-            '/product/variant/image',
+            '/product/variant/image?$branchQuery',
             fields: {'productId': productId, 'productVariantId': variantId},
             image: variant.image!,
           );
@@ -1018,9 +1325,26 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
           return;
         }
       }
+      var archived = true;
+      if (widget.pcDraft != null && widget.tools != null) {
+        try {
+          await (widget.unassigned ? const ProductTools('') : widget.tools!)
+              .call('markRegistered', {
+                'id': widget.pcDraft!['id'],
+                'revision': widget.pcDraft!['revision'],
+                'productId': productId,
+              });
+        } catch (_) {
+          archived = false;
+        }
+      }
       widget.onCreated?.call(productId);
       if (mounted) {
-        _notice(context, 'Бараа, хувилбарууд хадгалагдлаа.');
+        _notice(
+          context,
+          archived ? 'Бараа, хувилбарууд хадгалагдлаа.' : 'Бараа хадгалагдсан. Ноорог хаагдсангүй. Давтан бүртгэхээс сэргийлнэ үү.',
+          failed: !archived,
+        );
         Navigator.pop(context, true);
       }
     } catch (e) {
@@ -1052,341 +1376,397 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
               height: 180,
               child: _BusyBar('Барааны мэдээллийг ачаалж байна…'),
             )
-          : SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 10,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (widget.pcDraft != null) ...[
-                    const Text(
-                      'Warehouse AI · Энэ компьютерын ноорог. Хадгалахаасаа өмнө бараа, зураг, хувилбараа шалгана уу.',
-                    ),
-                    for (final (label, field) in const [
-                      ('Савлагаа', 'packaging'),
-                      ('Хэмжээ', 'dimensions'),
-                    ])
-                      if ((widget.pcDraft![field] ?? '').toString().isNotEmpty)
-                        Text('$label · ${widget.pcDraft![field]}'),
-                    if (unresolved.isNotEmpty)
-                      Text(
-                        'Тохирох утгыг шалгана уу · ${unresolved.join(', ')}',
-                        style: const TextStyle(color: warningInk),
-                      ),
-                    if (duplicate)
-                      const Text(
-                        'Баркод эсвэл лавлах дугаар давхцаж байна. Бүртгэлтэй барааг шалгана уу.',
-                        style: TextStyle(color: warningInk),
-                      ),
-                  ],
-                  if (widget.inboxRequest case final request?) ...[
-                    Text(
-                      [
-                        request.branch,
-                        request.worker,
-                        request.shelf,
-                        request.code,
-                      ].where((s) => s.isNotEmpty).join(' · '),
-                    ),
-                    const SizedBox(height: 8),
-                    _PhotoGrid(photos: request.photos),
-                    if (widget.boxProducts!.any(
-                      (p) =>
-                          (p.barcode.isNotEmpty &&
-                              p.barcode == request.fields[BoxField.barcode]) ||
-                          (p.reference.isNotEmpty &&
-                              p.reference ==
-                                  request.fields[BoxField.reference]) ||
-                          (p.name.isNotEmpty &&
-                              p.name.toLowerCase() ==
-                                  request.fields[BoxField.name]?.toLowerCase()),
-                    ))
-                      const Text(
-                        'Бүртгэлтэй бараатай таарч байна. Давхардлыг шалгана уу.',
-                        style: TextStyle(color: warningInk),
-                      ),
-                    const SizedBox(height: 10),
-                  ],
-                  if (widget.editId == null && widget.onCreated == null)
-                    SegmentedButton<bool>(
-                      segments: const [
-                        ButtonSegment(
-                          value: false,
-                          label: Text('Шинэ бараа үүсгэх'),
-                        ),
-                        ButtonSegment(
-                          value: true,
-                          label: Text('Бүртгэлтэй бараанд хувилбар нэмэх'),
-                        ),
-                      ],
-                      selected: {addVariantToExisting},
-                      onSelectionChanged: saving
-                          ? null
-                          : (value) {
-                              setState(() {
-                                addVariantToExisting = value.first;
-                                error = null;
-                              });
-                              if (value.first) _loadRegisteredProducts();
-                            },
-                    ),
-                  const SizedBox(height: 14),
-                  if (addVariantToExisting)
-                    _existingProductPicker()
-                  else ...[
-                    if (widget.boxProducts != null && variants.length == 1) ...[
-                      if (widget.inboxRequest == null)
-                        OutlinedButton.icon(
-                          onPressed: saving ? null : _fillFromBox,
-                          icon: const Icon(Icons.document_scanner_outlined),
-                          label: const Text('Хүсэлтээс бөглөх'),
-                        ),
-                      if (requestFields != null)
-                        ExpansionTile(
-                          title: const Text('Хүсэлтийн мэдээлэл'),
-                          subtitle: const Text(
-                            'Хоосон талбаруудыг бөглөлөө. Сонголтуудыг шалгана уу. Лот, хугацааг орлого авахдаа оруулна.',
-                          ),
-                          children: [
-                            SelectableText(boxSummary(requestFields!)),
-                          ],
-                        ),
-                      const SizedBox(height: 10),
-                    ],
-                    TextField(
-                      controller: name,
-                      decoration: const InputDecoration(
-                        labelText: 'Барааны нэр *',
-                      ),
-                    ),
-                    TextField(
-                      controller: mongolianName,
-                      decoration: const InputDecoration(
-                        labelText: 'Монгол нэр',
-                      ),
-                    ),
-                    TextField(
-                      controller: code,
-                      decoration: const InputDecoration(
-                        labelText: 'Лавлах дугаар (заавал биш)',
-                      ),
-                    ),
-                    TextField(
-                      controller: description,
-                      maxLines: 2,
-                      decoration: const InputDecoration(labelText: 'Тайлбар'),
-                    ),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: OutlinedButton.icon(
-                        onPressed: saving
-                            ? null
-                            : () async {
-                                final file = await _pickImage();
-                                if (file != null)
-                                  setState(() => productImage = file);
-                              },
-                        icon: const Icon(Icons.image_outlined),
-                        label: Text(
-                          productImage?.name ?? 'Барааны зураг сонгох',
-                        ),
-                      ),
-                    ),
-                    if (productImage?.bytes != null)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(14),
-                            child: Image.memory(
-                              productImage!.bytes!,
-                              width: 86,
-                              height: 72,
-                              fit: BoxFit.cover,
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (pcBusy) const LinearProgressIndicator(),
+                if (pcMessage != null)
+                  Text(
+                    pcMessage!,
+                    style: const TextStyle(fontSize: 13, color: green),
+                  ),
+                Flexible(
+                  child: AbsorbPointer(
+                    absorbing: localPending,
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 10,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (widget.pcDraft != null) ...[
+                            const Text(
+                              'Компьютерын ноорог · Хадгалахын өмнө бараа, зураг, хувилбараа шалгана уу.',
                             ),
-                          ),
-                        ),
-                      ),
-                    _picker(
-                      'Ангилал',
-                      categories,
-                      categoryCode,
-                      (v) => setState(() => categoryCode = v),
-                    ),
-                    _picker(
-                      'Үйлдвэрлэгч',
-                      suppliers,
-                      supplierCode,
-                      (v) => setState(() => supplierCode = v),
-                    ),
-                  ],
-                  if (addVariantToExisting && selectedExistingProductId != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          'Баркод үүсгэхэд шаардлагатай ангилал, үйлдвэрлэгчийн мэдээлэл бэлэн.',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ),
-                    ),
-                  const SizedBox(height: 12),
-                  ...variants.asMap().entries.map((entry) {
-                    final i = entry.key;
-                    final variant = entry.value;
-                    return Card(
-                      key: ObjectKey(variant),
-                      color: inputSurface,
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    'Хувилбар ${i + 1}',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ),
-                                IconButton(
-                                  onPressed:
-                                      variant.original != null ||
-                                          variants.length <= 1
-                                      ? null
-                                      : () => setState(
-                                          () => variants.removeAt(i).dispose(),
-                                        ),
-                                  icon: const Icon(Icons.delete_outline),
-                                ),
-                              ],
-                            ),
-                            _ProductFields(
-                              children: [
-                                TextField(
-                                  controller: variant.barcode,
-                                  decoration: InputDecoration(
-                                    labelText: 'Хувилбарын баркод',
-                                    suffixIcon: IconButton(
-                                      onPressed: saving
-                                          ? null
-                                          : () => _generateBarcode(i),
-                                      icon: const Icon(Icons.qr_code_2),
-                                    ),
-                                  ),
-                                ),
-                                TextField(
-                                  controller: variant.weight,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Хэмжээ / жин',
-                                  ),
-                                ),
-                              ],
-                            ),
-                            if (variant.image?.bytes != null)
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(12),
-                                  child: Image.memory(
-                                    variant.image!.bytes!,
-                                    width: 72,
-                                    height: 64,
-                                    fit: BoxFit.cover,
-                                  ),
-                                ),
+                            if (unresolved.isNotEmpty)
+                              Text(
+                                'Тохирох утгыг шалгана уу · ${unresolved.join(', ')}',
+                                style: const TextStyle(color: warningInk),
                               ),
+                            if (duplicate)
+                              const Text(
+                                'Баркод эсвэл лавлах дугаар давхцаж байна. Бүртгэлтэй барааг шалгана уу.',
+                                style: TextStyle(color: warningInk),
+                              ),
+                          ],
+                          if (widget.inboxRequest case final request?) ...[
+                            Text(
+                              [
+                                request.branch,
+                                request.worker,
+                                request.shelf,
+                                request.code,
+                              ].where((s) => s.isNotEmpty).join(' · '),
+                            ),
+                            const SizedBox(height: 8),
+                            _PhotoGrid(photos: request.photos),
+                            if (widget.boxProducts!.any(
+                              (p) =>
+                                  (p.barcode.isNotEmpty &&
+                                      p.barcode ==
+                                          request.fields[BoxField.barcode]) ||
+                                  (p.reference.isNotEmpty &&
+                                      p.reference ==
+                                          request.fields[BoxField.reference]) ||
+                                  (p.name.isNotEmpty &&
+                                      p.name.toLowerCase() ==
+                                          request.fields[BoxField.name]
+                                              ?.toLowerCase()),
+                            ))
+                              const Text(
+                                'Бүртгэлтэй бараатай таарч байна. Давхардлыг шалгана уу.',
+                                style: TextStyle(color: warningInk),
+                              ),
+                            const SizedBox(height: 10),
+                          ],
+                          if (!offline &&
+                              widget.editId == null &&
+                              widget.onCreated == null)
+                            SegmentedButton<bool>(
+                              segments: const [
+                                ButtonSegment(
+                                  value: false,
+                                  label: Text('Шинэ бараа'),
+                                ),
+                                ButtonSegment(
+                                  value: true,
+                                  label: Text('Хувилбар нэмэх'),
+                                ),
+                              ],
+                              selected: {addVariantToExisting},
+                              onSelectionChanged: saving
+                                  ? null
+                                  : (value) {
+                                      setState(() {
+                                        addVariantToExisting = value.first;
+                                        error = null;
+                                      });
+                                      if (value.first)
+                                        _loadRegisteredProducts();
+                                    },
+                            ),
+                          const SizedBox(height: 14),
+                          if (addVariantToExisting)
+                            _existingProductPicker()
+                          else ...[
+                            if (widget.tools != null) _assistance(),
+                            if (!offline &&
+                                widget.boxProducts != null &&
+                                variants.length == 1) ...[
+                              if (widget.inboxRequest == null)
+                                OutlinedButton.icon(
+                                  onPressed: saving ? null : _fillFromBox,
+                                  icon: const Icon(
+                                    Icons.document_scanner_outlined,
+                                  ),
+                                  label: const Text('Хүсэлтээс бөглөх'),
+                                ),
+                              if (requestFields != null)
+                                ExpansionTile(
+                                  title: const Text('Хүсэлтийн мэдээлэл'),
+                                  subtitle: const Text(
+                                    'Хоосон талбаруудыг бөглөлөө. Сонголтуудыг шалгана уу. Лот, хугацааг орлого авахдаа оруулна.',
+                                  ),
+                                  children: [
+                                    SelectableText(boxSummary(requestFields!)),
+                                  ],
+                                ),
+                              const SizedBox(height: 10),
+                            ],
+                            TextField(
+                              controller: name,
+                              decoration: const InputDecoration(
+                                labelText: 'Барааны нэр *',
+                              ),
+                            ),
+                            TextField(
+                              controller: mongolianName,
+                              decoration: const InputDecoration(
+                                labelText: 'Монгол нэр',
+                              ),
+                            ),
+                            TextField(
+                              controller: code,
+                              decoration: const InputDecoration(
+                                labelText: 'Лавлах дугаар (заавал биш)',
+                              ),
+                            ),
+                            TextField(
+                              controller: description,
+                              maxLines: 2,
+                              decoration: const InputDecoration(
+                                labelText: 'Тайлбар',
+                              ),
+                            ),
                             Align(
                               alignment: Alignment.centerLeft,
-                              child: TextButton.icon(
+                              child: OutlinedButton.icon(
                                 onPressed: saving
                                     ? null
                                     : () async {
                                         final file = await _pickImage();
-                                        if (file != null) {
-                                          setState(() => variant.image = file);
-                                        }
+                                        if (file != null)
+                                          setState(() => productImage = file);
                                       },
                                 icon: const Icon(Icons.image_outlined),
                                 label: Text(
-                                  variant.image?.name ??
-                                      'Хувилбарын зураг сонгох',
+                                  productImage?.name ?? 'Барааны зураг сонгох',
                                 ),
                               ),
                             ),
-                            _ProductFields(
-                              children: [
-                                _picker(
-                                  'Нэгж',
-                                  units,
-                                  variant.unitCode,
-                                  (v) => setState(() => variant.unitCode = v),
+                            if (productImage?.bytes != null)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(14),
+                                    child: Image.memory(
+                                      productImage!.bytes!,
+                                      width: 86,
+                                      height: 72,
+                                      fit: BoxFit.cover,
+                                    ),
+                                  ),
                                 ),
-                                _picker(
-                                  'Өнгө',
-                                  colors,
-                                  variant.colorCode,
-                                  (v) => setState(() => variant.colorCode = v),
-                                ),
-                                _picker(
-                                  'Барааны хэмжээ',
-                                  sizes,
-                                  variant.sizeCode,
-                                  (v) => setState(() => variant.sizeCode = v),
-                                ),
-                              ],
+                              ),
+                            _picker(
+                              'Ангилал',
+                              categories,
+                              categoryCode,
+                              (v) => setState(() => categoryCode = v),
+                            ),
+                            _picker(
+                              'Үйлдвэрлэгч',
+                              suppliers,
+                              supplierCode,
+                              (v) => setState(() => supplierCode = v),
                             ),
                           ],
-                        ),
+                          if (addVariantToExisting &&
+                              selectedExistingProductId != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  'Баркод үүсгэхэд шаардлагатай ангилал, үйлдвэрлэгчийн мэдээлэл бэлэн.',
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ),
+                            ),
+                          const SizedBox(height: 12),
+                          ...variants.asMap().entries.map((entry) {
+                            final i = entry.key;
+                            final variant = entry.value;
+                            return Card(
+                              key: ObjectKey(variant),
+                              color: inputSurface,
+                              child: Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Column(
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            'Хувилбар ${i + 1}',
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                        ),
+                                        IconButton(
+                                          onPressed:
+                                              variant.original != null ||
+                                                  variants.length <= 1
+                                              ? null
+                                              : () => setState(
+                                                  () => variants
+                                                      .removeAt(i)
+                                                      .dispose(),
+                                                ),
+                                          icon: const Icon(
+                                            Icons.delete_outline,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    _ProductFields(
+                                      children: [
+                                        TextField(
+                                          controller: variant.barcode,
+                                          decoration: InputDecoration(
+                                            labelText: 'Хувилбарын баркод',
+                                            suffixIcon: offline
+                                                ? null
+                                                : IconButton(
+                                                    onPressed: saving
+                                                        ? null
+                                                        : () =>
+                                                              _generateBarcode(
+                                                                i,
+                                                              ),
+                                                    icon: const Icon(
+                                                      Icons.qr_code_2,
+                                                    ),
+                                                  ),
+                                          ),
+                                        ),
+                                        TextField(
+                                          controller: variant.weight,
+                                          decoration: const InputDecoration(
+                                            labelText: 'Хэмжээ / жин',
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    if (variant.image?.bytes != null)
+                                      Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: ClipRRect(
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
+                                          child: Image.memory(
+                                            variant.image!.bytes!,
+                                            width: 72,
+                                            height: 64,
+                                            fit: BoxFit.cover,
+                                          ),
+                                        ),
+                                      ),
+                                    Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: TextButton.icon(
+                                        onPressed: saving
+                                            ? null
+                                            : () async {
+                                                final file = await _pickImage();
+                                                if (file != null) {
+                                                  setState(
+                                                    () => variant.image = file,
+                                                  );
+                                                }
+                                              },
+                                        icon: const Icon(Icons.image_outlined),
+                                        label: Text(
+                                          variant.image?.name ??
+                                              'Хувилбарын зураг сонгох',
+                                        ),
+                                      ),
+                                    ),
+                                    _ProductFields(
+                                      children: [
+                                        _picker(
+                                          'Нэгж',
+                                          units,
+                                          variant.unitCode,
+                                          (v) => setState(
+                                            () => variant.unitCode = v,
+                                          ),
+                                        ),
+                                        _picker(
+                                          'Өнгө',
+                                          colors,
+                                          variant.colorCode,
+                                          (v) => setState(
+                                            () => variant.colorCode = v,
+                                          ),
+                                        ),
+                                        _picker(
+                                          'Барааны хэмжээ',
+                                          sizes,
+                                          variant.sizeCode,
+                                          (v) => setState(
+                                            () => variant.sizeCode = v,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          }),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton.icon(
+                              onPressed: () => setState(
+                                () => variants.add(_NewProductVariant()),
+                              ),
+                              icon: const Icon(Icons.add),
+                              label: const Text('Хувилбар нэмэх'),
+                            ),
+                          ),
+                          if (error != null)
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                error!,
+                                style: const TextStyle(color: errorInk),
+                              ),
+                            ),
+                        ],
                       ),
-                    );
-                  }),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      onPressed: () =>
-                          setState(() => variants.add(_NewProductVariant())),
-                      icon: const Icon(Icons.add),
-                      label: const Text('Хувилбар нэмэх'),
                     ),
                   ),
-                  if (error != null)
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        error!,
-                        style: const TextStyle(color: errorInk),
-                      ),
-                    ),
-                ],
-              ),
+                ),
+              ],
             ),
     ),
     actions: [
       TextButton(
-        onPressed: saving ? null : () => Navigator.pop(context, false),
+        onPressed: localPending ? null : () => Navigator.pop(context, false),
         child: const Text('Болих'),
       ),
-      FilledButton(
-        onPressed:
-            saving ||
-                reviewLocked ||
-                loading ||
-                (widget.editId != null && original == null)
-            ? null
-            : _save,
-        child: saving
-            ? const SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : const Text('Бараа хадгалах'),
-      ),
+      if (widget.tools != null &&
+          widget.editId == null &&
+          !addVariantToExisting)
+        TextButton.icon(
+          onPressed: localPending || loading ? null : () => _runPC(_saveLocal),
+          icon: const Icon(Icons.save_outlined, size: 18),
+          label: Text(
+            approveTranslation ? 'Баталж хадгалах' : 'Ноорог хадгалах',
+          ),
+        ),
+      if (!offline)
+        FilledButton(
+          onPressed:
+              localPending ||
+                  reviewLocked ||
+                  loading ||
+                  (widget.editId != null && original == null)
+              ? null
+              : _save,
+          child: saving
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Бараа хадгалах'),
+        ),
     ],
   );
 }

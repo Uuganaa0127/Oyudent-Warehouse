@@ -2,7 +2,12 @@ part of '../main.dart';
 
 class _ProductBulkImportDialog extends StatefulWidget {
   final String apiToken;
-  const _ProductBulkImportDialog({required this.apiToken});
+  final String branch, location;
+  const _ProductBulkImportDialog({
+    required this.apiToken,
+    required this.branch,
+    required this.location,
+  });
 
   @override
   State<_ProductBulkImportDialog> createState() =>
@@ -14,18 +19,12 @@ class _ProductBulkImportDialogState extends State<_ProductBulkImportDialog> {
   static const _importPath = '/product/excel';
   PlatformFile? workbook;
   PlatformFile? images;
-  late final tokenController = TextEditingController(text: widget.apiToken);
+  bool changed = false;
   bool importing = false;
   bool upsert = false;
   bool dryRun = false;
   String? result;
   bool? succeeded;
-
-  @override
-  void dispose() {
-    tokenController.dispose();
-    super.dispose();
-  }
 
   Future<PlatformFile?> _pickFile(List<String> extensions) async {
     final selection = await FilePicker.platform.pickFiles(
@@ -39,14 +38,8 @@ class _ProductBulkImportDialogState extends State<_ProductBulkImportDialog> {
   Future<void> _import() async {
     final excel = workbook;
     if (excel == null || excel.bytes == null) return;
-    final token = tokenController.text.trim();
-    if (token.isEmpty) {
-      setState(() {
-        result = 'Бараа импортлохын тулд API хандалтын токеноо оруулна уу.';
-        succeeded = false;
-      });
-      return;
-    }
+    final token = widget.apiToken;
+    if (token.isEmpty || widget.branch.isEmpty) return;
     setState(() {
       importing = true;
       result = null;
@@ -54,8 +47,13 @@ class _ProductBulkImportDialogState extends State<_ProductBulkImportDialog> {
     });
     try {
       final request =
-          http.MultipartRequest('POST', Uri.parse('$_apiBase$_importPath'))
+          http.MultipartRequest(
+              'POST',
+              Uri.parse('$_apiBase$_importPath')
+                  .replace(queryParameters: {'branch_id': widget.branch}),
+            )
             ..headers['Authorization'] = 'Bearer $token'
+            ..fields['branch_id'] = widget.branch
             ..fields['upsert'] = '$upsert'
             ..fields['dry_run'] = '$dryRun';
       request.files.add(
@@ -80,6 +78,7 @@ class _ProductBulkImportDialogState extends State<_ProductBulkImportDialog> {
       if (!mounted) return;
       setState(() {
         succeeded = response.statusCode >= 200 && response.statusCode < 300;
+        if (succeeded! && !dryRun) changed = true;
         result = succeeded!
             ? 'Импорт дууслаа. ${body.isEmpty ? '' : body}'
             : 'Импорт амжилтгүй (${response.statusCode}). ${body.isEmpty ? 'Токен, файл болон хандалтын эрхээ шалгана уу.' : body}';
@@ -105,7 +104,10 @@ class _ProductBulkImportDialogState extends State<_ProductBulkImportDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Оюудентийн загвар файлаас бараа оруулна.'),
+            Text(
+              'Салбар · ${widget.location}',
+              style: const TextStyle(color: green, fontWeight: FontWeight.w600),
+            ),
             const SizedBox(height: 6),
             const Text(
               'Excel файл Products болон Variants хуудастай байна. Бараа, хувилбарын зургийг ZIP файлаар хавсаргаж болно.',
@@ -131,10 +133,6 @@ class _ProductBulkImportDialogState extends State<_ProductBulkImportDialog> {
               title: const Text(
                 'Бүртгэлтэй барааг шинэчлэх',
                 style: TextStyle(fontSize: 12),
-              ),
-              subtitle: const Text(
-                'upsert',
-                style: TextStyle(color: muted, fontSize: 10),
               ),
               value: upsert,
               onChanged: importing
@@ -170,21 +168,6 @@ class _ProductBulkImportDialogState extends State<_ProductBulkImportDialog> {
                     },
             ),
             const SizedBox(height: 16),
-            const _FieldLabel('Оюудентийн API хандалтын токен'),
-            const SizedBox(height: 7),
-            TextField(
-              controller: tokenController,
-              obscureText: true,
-              decoration: const InputDecoration(
-                hintText: 'Хандалтын токеноо оруулна уу',
-                prefixIcon: Icon(Icons.lock_outline, size: 18),
-              ),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Токеныг зөвхөн энэ хүсэлтэд ашиглана.',
-              style: TextStyle(color: muted, fontSize: 11),
-            ),
             if (result != null) ...[
               const SizedBox(height: 14),
               Container(
@@ -209,7 +192,7 @@ class _ProductBulkImportDialogState extends State<_ProductBulkImportDialog> {
     ),
     actions: [
       TextButton(
-        onPressed: importing ? null : () => Navigator.pop(context),
+        onPressed: importing ? null : () => Navigator.pop(context, changed),
         child: const Text('Хаах'),
       ),
       FilledButton.icon(

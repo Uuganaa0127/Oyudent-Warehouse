@@ -17,33 +17,89 @@ Future<_ShelfData> _loadShelfData(
   List<_Row> refs,
 ) async {
   if (branch.trim().isEmpty) throw const FormatException('Салбар сонгоно уу.');
-  final data = (await api.get(
+  final response = await api.get(
     '/warehouse/locations?branch_id=${Uri.encodeQueryComponent(branch)}',
-  ))['data'];
+  );
+  final data = response['data'];
   bool allowed(Map row) =>
       _matchesBranch(row, branch, refs: refs, allowUnscoped: true);
-  if (data is! Map ||
+  if (!allowed(response) ||
+      data is! Map ||
       !allowed(data) ||
       data['warehouses'] is! List ||
       (data['locations'] != null && data['locations'] is! List)) {
     throw const FormatException('Агуулах, тавиурын жагсаалт ирсэнгүй.');
   }
   String id(Object? value) => value?.toString().trim() ?? '';
+  // Older servers leave the warehouse and shelf references unscoped,
+  // returning ownership only on their balance or movement rows.
+  final byWarehouse = <String, Set<bool>>{},
+      byLocation = <(String, String), Set<bool>>{};
+  final records = {
+    for (final field in ['locations', 'rows', 'history'])
+      field: _asMapList(data[field]),
+  };
+  for (final group in records.entries) {
+    for (final row in group.value) {
+      final belongs = _matchesBranch(row, branch, refs: refs);
+      if (!belongs && allowed(row)) continue;
+      final warehouse = id(row['warehouse_id'] ?? row['warehouseId']);
+      final location = id(
+        group.key == 'locations'
+            ? row['id']
+            : (row['location_id'] ?? row['locationId']),
+      );
+      if (warehouse.isEmpty) continue;
+      (byWarehouse[warehouse] ??= {}).add(belongs);
+      if (location.isNotEmpty)
+        (byLocation[(warehouse, location)] ??= {}).add(belongs);
+    }
+  }
+  bool foreignOnly(Set<bool>? membership) =>
+      membership?.contains(false) == true && !membership!.contains(true);
+  final selected = refs.where((b) => b['id'].toString() == branch).firstOrNull;
+  final site = selected == null ? null : _siteName(selected);
   final warehouseIds = <String>{};
   final warehouses = <_ShelfRow>[];
   for (final w in _asMapList(data['warehouses']).where(allowed)) {
-    final key = id(w['id']);
+    final key = id(w['id'] ?? w['warehouse_id'] ?? w['warehouseId']);
+    if (!_matchesBranch(w, branch, refs: refs)) {
+      final label = _siteName(w);
+      if (foreignOnly(byWarehouse[key]) ||
+          (site != null && label != null && label != site))
+        continue;
+    }
     if (key.isEmpty || !warehouseIds.add(key)) continue;
     warehouses.add({...w, 'id': key, 'name': w['name']?.toString() ?? key});
   }
   Iterable<_ShelfRow> scoped(String field) sync* {
-    for (final row in _asMapList(data[field]).where(allowed)) {
-      final warehouse = id(row['warehouse_id']);
+    for (final row in records[field]!.where(allowed)) {
+      final warehouse = id(row['warehouse_id'] ?? row['warehouseId']);
       if (!warehouseIds.contains(warehouse)) continue;
+      final location = id(row['location_id'] ?? row['locationId']);
+      final explicit = _matchesBranch(row, branch, refs: refs);
+      if (!explicit) {
+        final key = field == 'locations' ? id(row['id']) : location;
+        final membership = byLocation[(warehouse, key)];
+        if (foreignOnly(membership)) continue;
+        // Never attribute anonymous stock on a mixed ledger to the active branch.
+        if (field != 'locations' &&
+            byWarehouse[warehouse]?.contains(false) == true &&
+            (membership?.contains(true) != true || membership!.contains(false)))
+          continue;
+      }
       yield {
         ...row,
         'warehouse_id': warehouse,
-        if (row['location_id'] != null) 'location_id': id(row['location_id']),
+        if (field == 'rows') 'location_id': location.isEmpty ? null : location,
+        if (field == 'history') 'movement_id': row['movement_id'] ?? row['id'],
+        if (row['stock_id'] == null)
+          'stock_id': row['stockId'] ?? row['stockID'],
+        if (field != 'locations' && row['product'] == null)
+          'product': row['product_name'] ?? row['productName'],
+        if (field != 'locations' && row['warehouse'] == null)
+          'warehouse': row['warehouse_name'] ?? row['warehouseName'],
+        if (field == 'rows' && row['qty'] == null) 'qty': row['quantity'],
       };
     }
   }
@@ -75,6 +131,7 @@ class ShelfPage extends StatefulWidget {
     required this.api,
     required this.branch,
     this.branches = const [],
+    this.stock = const [],
     this.count = false,
     this.history = false,
     this.embedded = false,
@@ -83,7 +140,7 @@ class ShelfPage extends StatefulWidget {
   });
   final OyudentApi api;
   final String branch;
-  final List<_Row> branches;
+  final List<_Row> branches, stock;
   final bool count, history, embedded;
   final Future<void> Function()? onInvoice;
   final VoidCallback? onChanged;
@@ -109,6 +166,8 @@ class _ShelfPageState extends State<ShelfPage> {
     super.didUpdateWidget(oldWidget);
     if (widget.branch == oldWidget.branch) return;
     search.clear();
+    log = widget.history;
+    saving = false;
     warehouse = location = '';
     places = warehouses = rows = history = [];
     load();
@@ -118,6 +177,27 @@ class _ShelfPageState extends State<ShelfPage> {
   void dispose() {
     search.dispose();
     super.dispose();
+  }
+
+  String get scope => 'branch_id=${Uri.encodeQueryComponent(widget.branch)}';
+  String get branchName {
+    final branch = widget.branches
+        .where((b) => b['id'].toString() == widget.branch)
+        .firstOrNull;
+    return (branch?['name'] ?? branch?['branch_name'] ?? widget.branch)
+        .toString();
+  }
+
+  // Location rows frequently expose only stock_id. Reuse the already
+  // scoped receipt number if that exact stock ID identifies one document.
+  List<_ShelfRow> receiptRows(List<_ShelfRow> source) {
+    final index = _ReceiptIndex();
+    for (final row in widget.stock) {
+      if (_matchesBranch(row, widget.branch, refs: widget.branches)) {
+        index.stock(row);
+      }
+    }
+    return source.map(index.enrich).toList();
   }
 
   Future<void> load({String? selectName}) async {
@@ -133,17 +213,22 @@ class _ShelfPageState extends State<ShelfPage> {
         widget.branches,
       );
       if (!mounted || request != revision) return;
-      final stocks = await _withReceiptNumbers(
-        widget.api,
-        widget.branch,
-        widget.branches,
-        data.rows,
-      );
+      final linked = receiptRows([...data.rows, ...data.history]);
+      final stocks =
+          widget.branches.isEmpty &&
+              linked.every((row) => _orderInvoiceId(row) == null)
+          ? linked
+          : await _withReceiptNumbers(
+              widget.api,
+              widget.branch,
+              widget.branches,
+              linked,
+            );
       if (!mounted || request != revision) return;
       places = data.places;
       warehouses = data.warehouses;
-      rows = stocks;
-      history = data.history;
+      rows = stocks.take(data.rows.length).toList();
+      history = stocks.skip(data.rows.length).toList();
       if (selectName != null) {
         final matches = warehouses.where(
           (w) =>
@@ -168,6 +253,7 @@ class _ShelfPageState extends State<ShelfPage> {
 
   Future<void> save(_ShelfRow body) async {
     if (saving) return;
+    final selectedBranch = widget.branch;
     setState(() => saving = true);
     try {
       final count = body['kind'] == 'count';
@@ -189,20 +275,21 @@ class _ShelfPageState extends State<ShelfPage> {
         if (reply['data']?['id'] == null)
           throw const FormatException('Тайлан хадгалагдсангүй.');
       } else {
-        await widget.api.post('/warehouse/locations', body);
+        await widget.api.post('/warehouse/locations?$scope', body);
       }
-      if (!mounted) return;
+      if (!mounted || selectedBranch != widget.branch) return;
       widget.onChanged?.call();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(count ? 'Батлуулахаар илгээлээ.' : 'Хадгаллаа')),
       );
       await load();
     } catch (e) {
-      if (mounted)
+      if (mounted && selectedBranch == widget.branch)
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('$e')));
     } finally {
-      if (mounted) setState(() => saving = false);
+      if (mounted && selectedBranch == widget.branch)
+        setState(() => saving = false);
     }
   }
 
@@ -211,6 +298,7 @@ class _ShelfPageState extends State<ShelfPage> {
   String name(dynamic id) =>
       warehouses.where((w) => w['id'] == id).firstOrNull?['name'] ?? '';
   Future<void> createWarehouse() async {
+    final selectedBranch = widget.branch;
     var title = '', address = '';
     var submitting = false;
     String? issue;
@@ -288,7 +376,11 @@ class _ShelfPageState extends State<ShelfPage> {
                             issue = null;
                           });
                           try {
-                            await widget.api.post('/warehouse/', {
+                            if (!mounted || selectedBranch != widget.branch) {
+                              if (ctx.mounted) Navigator.pop(ctx);
+                              return;
+                            }
+                            await widget.api.post('/warehouse/?$scope', {
                               'id': '',
                               'code': '',
                               'name': title,
@@ -318,10 +410,11 @@ class _ShelfPageState extends State<ShelfPage> {
         },
       ),
     );
-    if (!mounted || created == null) return;
+    if (!mounted || created == null || selectedBranch != widget.branch) return;
     widget.onChanged?.call();
     await load(selectName: created);
-    if (mounted) _notice(context, '$created · Агуулах бүртгэгдлээ.');
+    if (mounted && selectedBranch == widget.branch)
+      _notice(context, '$created · Агуулах бүртгэгдлээ.');
   }
 
   Widget warehouseActions() {
@@ -400,6 +493,7 @@ class _ShelfPageState extends State<ShelfPage> {
     ),
   );
   Future<void> edit([_ShelfRow? p]) async {
+    final selectedBranch = widget.branch;
     var w = p?['warehouse_id'] ?? warehouse;
     String code = p?['code'] ?? '';
     final ok = await showDialog<bool>(
@@ -450,7 +544,7 @@ class _ShelfPageState extends State<ShelfPage> {
         ),
       ),
     );
-    if (ok == true && mounted)
+    if (ok == true && mounted && selectedBranch == widget.branch)
       await save({
         'kind': 'save',
         'warehouse_id': w,
@@ -460,6 +554,7 @@ class _ShelfPageState extends State<ShelfPage> {
   }
 
   Future<void> action(_ShelfRow r, bool count) async {
+    final selectedBranch = widget.branch;
     String? dest;
     final initialExpiry = _normalizedExpiry(_lotExpiry(r)) ?? '';
     String? expiry = initialExpiry;
@@ -474,7 +569,7 @@ class _ShelfPageState extends State<ShelfPage> {
               n.isFinite &&
               (count
                   ? n >= 0 && expiry != null
-                  : dest != null && n > 0 && n <= num.parse(r['qty']));
+                  : dest != null && n > 0 && n <= (_amount(r['qty']) ?? 0));
           return AlertDialog(
             title: Text(count ? 'Тооллого бүртгэх' : 'Байршил шилжүүлэх'),
             content: SingleChildScrollView(
@@ -484,6 +579,11 @@ class _ShelfPageState extends State<ShelfPage> {
                   Text(
                     "${r['product']} · ${r['warehouse']} · ${r['code'] ?? 'Оноогоогүй'} · ${r['qty']} ш",
                   ),
+                  if (_invoiceNumber(r).isNotEmpty)
+                    Text(
+                      'Нэхэмжлэх № ${_invoiceNumber(r)}',
+                      style: const TextStyle(color: _accent),
+                    ),
                   if (!count)
                     DropdownButtonFormField<String>(
                       isExpanded: true,
@@ -543,7 +643,7 @@ class _ShelfPageState extends State<ShelfPage> {
         },
       ),
     );
-    if (ok == true && mounted)
+    if (ok == true && mounted && selectedBranch == widget.branch)
       await save({
         'kind': count ? 'count' : 'move',
         'stock_id': r['stock_id'],
@@ -556,12 +656,13 @@ class _ShelfPageState extends State<ShelfPage> {
   }
 
   Future<void> pickOrder() async {
+    final selectedBranch = widget.branch;
     setState(() => saving = true);
     try {
       final list = await widget.api.get(
         '/order/list?no_paginate=1&sort=-created_at,-id&status_code=ORDER_STATUS_PENDING&branch_id=${Uri.encodeQueryComponent(widget.branch)}',
       );
-      if (!mounted) return;
+      if (!mounted || selectedBranch != widget.branch) return;
       final pending = _asMapList(list)
           .where(
             (r) =>
@@ -585,7 +686,7 @@ class _ShelfPageState extends State<ShelfPage> {
           ],
         ),
       );
-      if (order == null || !mounted) return;
+      if (order == null || !mounted || selectedBranch != widget.branch) return;
       final detail = await _orderAtBranch(
         widget.api,
         widget.branch,
@@ -594,9 +695,10 @@ class _ShelfPageState extends State<ShelfPage> {
       );
       if (detail['status_code'] != 'ORDER_STATUS_PENDING')
         throw const FormatException('Захиалга өөрчлөгдсөн байна.');
-      if (!mounted) return;
+      if (!mounted || selectedBranch != widget.branch) return;
       await load();
-      if (!mounted || error.isNotEmpty) return;
+      if (!mounted || selectedBranch != widget.branch || error.isNotEmpty)
+        return;
       final plan = shelfPickPlan(rows, _asMapList(detail['items']));
       final checked = <int>{};
       await showDialog<void>(
@@ -653,11 +755,12 @@ class _ShelfPageState extends State<ShelfPage> {
         ),
       );
     } catch (e) {
-      if (mounted)
+      if (mounted && selectedBranch == widget.branch)
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('$e')));
     } finally {
-      if (mounted) setState(() => saving = false);
+      if (mounted && selectedBranch == widget.branch)
+        setState(() => saving = false);
     }
   }
 
@@ -703,8 +806,21 @@ class _ShelfPageState extends State<ShelfPage> {
       appBar: widget.embedded
           ? null
           : AppBar(
-              title: Text(
-                widget.count ? 'Тавиурын тооллого' : 'Тавиурын байршил',
+              title: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    widget.count ? 'Тавиурын тооллого' : 'Тавиурын байршил',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    branchName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: _subtle, fontSize: 12),
+                  ),
+                ],
               ),
               actions: [
                 IconButton(
@@ -738,6 +854,32 @@ class _ShelfPageState extends State<ShelfPage> {
                             padding: const EdgeInsets.all(16),
                             child: Column(
                               children: [
+                                if (widget.embedded)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 10),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            '$branchName · ${warehouses.length} агуулах',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w600,
+                                              color: ink,
+                                            ),
+                                          ),
+                                        ),
+                                        Text(
+                                          '${list.length} мөр',
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                            color: _accent,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 if (widget.embedded) warehouseSelector(),
                                 if (warehouses.isEmpty)
                                   const Text('Эхлээд агуулах нэмнэ үү.'),
@@ -856,9 +998,16 @@ class _ShelfPageState extends State<ShelfPage> {
                                   controller: search,
                                   onChanged: scan,
                                   decoration: InputDecoration(
-                                    labelText: 'Бараа, баркод, лот, тавиур',
+                                    labelText: 'Бараа, баркод, лот, тавиур, №',
                                     prefixIcon: const Icon(Icons.search),
-                                    suffixIcon: cameraScanAvailable
+                                    suffixIcon: search.text.isNotEmpty
+                                        ? IconButton(
+                                            tooltip: 'Хайлт арилгах',
+                                            onPressed: () =>
+                                                setState(search.clear),
+                                            icon: const Icon(Icons.close),
+                                          )
+                                        : cameraScanAvailable
                                         ? IconButton(
                                             icon: const Icon(
                                               Icons.qr_code_scanner,
@@ -889,12 +1038,12 @@ class _ShelfPageState extends State<ShelfPage> {
                           itemBuilder: (ctx, i) {
                             final r = list[i];
                             final subtitle = [
-                              r['branch'],
+                              if (r['branch'] is String) r['branch'],
                               r['warehouse'],
                               r['sku'],
                               r['batch_number'],
-                              if (_invoiceNumber(r).isNotEmpty)
-                                '№ ${_invoiceNumber(r)}',
+                              if (log && _invoiceNumber(r).isNotEmpty)
+                                'Нэхэмжлэх № ${_invoiceNumber(r)}',
                               if (r['expiration_date'] != null &&
                                   !r['expiration_date'].toString().startsWith(
                                     '0001',
@@ -936,18 +1085,39 @@ class _ShelfPageState extends State<ShelfPage> {
                                             fontWeight: FontWeight.bold,
                                           ),
                                         ),
-                                        Text("${r['product']}"),
-                                        Text(subtitle),
+                                        Text(
+                                          "${r['product']}",
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        if (_invoiceNumber(r).isNotEmpty)
+                                          Text(
+                                            'Нэхэмжлэх № ${_invoiceNumber(r)}',
+                                            style: const TextStyle(
+                                              color: _accent,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        if (subtitle.isNotEmpty)
+                                          Text(
+                                            subtitle,
+                                            style: const TextStyle(
+                                              color: _subtle,
+                                            ),
+                                          ),
                                       ],
                                     ),
                                     Wrap(
                                       children: [
-                                        if (r['location_id'] != null)
+                                        if (r['location_id'] != null &&
+                                            _countId(r['stock_id']).isNotEmpty)
                                           TextButton(
                                             onPressed: () => action(r, true),
                                             child: const Text('Тоолох'),
                                           ),
-                                        if (num.parse(r['qty']) > 0)
+                                        if ((_amount(r['qty']) ?? 0) > 0 &&
+                                            _countId(r['stock_id']).isNotEmpty)
                                           OutlinedButton(
                                             onPressed: () => action(r, false),
                                             child: const Text('Шилжүүлэх'),

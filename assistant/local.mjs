@@ -32,8 +32,8 @@ export function start(app,mode,port,ready) {
   files['/brand.js']=['brand.js','text/javascript'];
   files['/brand.css']=['brand.css','text/css'];
   files['/review.css']=['review.css','text/css'];
-  const modules=['pc','variants','gallery','paste','crop','library','learning','pdf','search','exporter','pack'];
-  for (const mod of ['quality','renderer','source','label-data','label-reader',...modules]) files['/'+mod+'.js']=[mod+'.js','text/javascript'];
+  const modules=['pc','crop','library','learning','pdf','search','exporter','pack'];
+  for (const mod of ['quality','renderer','source','label-data',...modules]) files['/'+mod+'.js']=[mod+'.js','text/javascript'];
   for (const mod of modules) files['/'+mod+'.css']=[mod+'.css','text/css'];
   const server=createServer(async (req,res)=>{
     res.setHeader('Cache-Control','no-store');
