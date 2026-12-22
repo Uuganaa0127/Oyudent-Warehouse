@@ -273,6 +273,7 @@ def desktop(home):
             method(controller, 2, c.c_uint32)(controller)
         if initialized:
             ole.CoUninitialize()
+        host.pc_assistant.workspace.close()
         server.shutdown()
         server.server_close()
 

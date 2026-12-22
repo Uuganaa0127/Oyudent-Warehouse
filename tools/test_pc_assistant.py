@@ -1,0 +1,79 @@
+import base64
+import json
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+from unittest.mock import patch
+
+import pc_assistant
+import warehouse_server as server
+
+PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+
+
+class LocalTools(unittest.TestCase):
+    def test_local_boundary(self):
+        address = server.ThreadingHTTPServer(("127.0.0.1",0), server.Warehouse)
+        self.addCleanup(address.server_close)
+        threading.Thread(target=address.serve_forever,daemon=True).start()
+        self.addCleanup(address.shutdown)
+        parent = "http://127.0.0.1:"+str(address.server_port)
+        headers = {"Origin":parent, "X-Warehouse-PC":"1"}
+        with patch.object(pc_assistant.workspace,"open",return_value="http://127.0.0.1:12345") as start:
+            for extra in ({"Origin":"https://example.org"}, {"X-Warehouse-PC":""},
+                          {"X-Forwarded-For":"127.0.0.1"}, {"Sec-Fetch-Site":"cross-site"}):
+                req = urllib.request.Request(parent+"/warehouse-pc",headers={**headers,**extra},method="POST")
+                with self.assertRaises(urllib.error.HTTPError) as caught:
+                    urllib.request.urlopen(req,timeout=6)
+                self.assertEqual(caught.exception.code,403)
+            start.assert_not_called()
+            req = urllib.request.Request(parent+"/warehouse-pc",headers=headers,method="POST")
+            with urllib.request.urlopen(req,timeout=6) as resp:
+                self.assertEqual(json.load(resp),{"origin":"http://127.0.0.1:12345"})
+            start.assert_called_once()
+
+    def test_offline_draft_to_product_and_restart(self):
+        parent = "http://127.0.0.1:8781"
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            app = pc_assistant.ProductWorkspace()
+            try:
+                origin = app.open(parent, home)
+                self.assertEqual(app.open(parent, home),origin)
+                with urllib.request.urlopen(origin+"/api/state", timeout=6) as response:
+                    state=json.load(response)
+                self.assertFalse(state["pc"]["ai"])
+                self.assertFalse(state["pc"]["internet"])
+                def post(data,route="/api",kind="application/json"):
+                    req = urllib.request.Request(origin+route,headers={
+                        "Origin":origin,"Content-Type":kind,"X-Local-Token":state["token"]},
+                        data=data if isinstance(data,bytes) else json.dumps(data).encode())
+                    with urllib.request.urlopen(req,timeout=8) as resp:
+                        return json.load(resp)
+                photo=post(PNG,"/api/photo","image/png")["file"]
+                item=post({"action":"save","title":"Tray","ref":"REF-1","brand":"Dental",
+                           "source":"do not send","photoFiles":[photo],
+                           "variants":[{"barCode":"001","photoFile":photo},{"barCode":"002"}]})
+                key=item["id"]
+                draft=app.draft(key)
+                self.assertNotIn("source",draft)
+                self.assertEqual(draft["cover"],photo)
+                self.assertEqual(base64.b64decode(draft["images"][photo]),PNG)
+                self.assertEqual(draft["variants"][1]["barCode"],"002")
+                proc=app.process
+                app.close()
+                self.assertIsNotNone(proc.poll())
+                app.open(parent,home)
+                self.assertEqual(app.draft(key),draft)
+                with self.assertRaises(ValueError):
+                    app.draft("../no")
+                (app.data/"Photos"/photo).write_bytes(b"changed")
+                self.assertTrue(app.draft(key)["photoWarning"])
+                (app.data/"Warehouse-links.json").write_text(json.dumps({"links":{key:{"productId":"done"}}}))
+                with self.assertRaises(ValueError):
+                    app.draft(key)
+            finally:
+                app.close()

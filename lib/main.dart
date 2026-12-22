@@ -16,6 +16,8 @@ import 'package:flutter/services.dart'
 import 'package:flutter/foundation.dart' show compute, kIsWeb;
 
 import 'services/invoice_excel.dart';
+import 'services/pc_stub.dart'
+    if (dart.library.js_interop) 'services/pc_web.dart';
 import 'services/box_photos_stub.dart'
     if (dart.library.js_interop) 'services/box_photos_web.dart';
 import 'services/camera_scan_stub.dart'

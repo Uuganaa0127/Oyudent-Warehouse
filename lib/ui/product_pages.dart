@@ -2,6 +2,7 @@ part of '../main.dart';
 
 class ProductsPage extends StatefulWidget {
   final List<_ProductGroup> groups;
+  final Future<String?> Function(bool signedIn)? openWorkspace;
   final String warehouse, branch;
   final List<_Row> branches;
   final String apiToken;
@@ -10,6 +11,7 @@ class ProductsPage extends StatefulWidget {
   const ProductsPage({
     super.key,
     required this.groups,
+    this.openWorkspace,
     required this.warehouse,
     required this.branch,
     required this.branches,
@@ -25,6 +27,52 @@ class ProductsPage extends StatefulWidget {
 class _ProductsPageState extends State<ProductsPage> {
   final searchController = TextEditingController();
   String query = '';
+  bool openingWorkspace = false;
+
+  Future<void> _workspace() async {
+    if (openingWorkspace) return;
+    setState(() => openingWorkspace = true);
+    final branch = widget.branch;
+    final token = widget.apiToken;
+    try {
+      final id = await (widget.openWorkspace ?? openPC)(token.isNotEmpty);
+      if (!mounted || id == null || token.isEmpty) return;
+      if (!RegExp(r'^[a-zA-Z0-9_-]{1,96}$').hasMatch(id))
+        throw const FormatException();
+      final result = await http
+          .post(
+            Uri.base
+                .resolve('/warehouse-pc')
+                .replace(queryParameters: {'draft': id}),
+            headers: {'X-Warehouse-PC': '1'},
+          )
+          .timeout(const Duration(seconds: 30));
+      if (result.statusCode != 200) throw const FormatException();
+      final draft = jsonDecode(utf8.decode(result.bodyBytes)) as _Row;
+      if (!mounted || widget.branch != branch || widget.apiToken != token)
+        return;
+      final created = await showDialog<bool>(
+        context: context,
+        builder: (_) => _ProductCreateDialog(
+          branch: branch,
+          branches: widget.branches,
+          apiToken: token,
+          boxProducts: widget.groups.expand((g) => g.lines),
+          pcDraft: draft,
+        ),
+      );
+      if (created == true && mounted) await widget.onReload();
+    } catch (_) {
+      if (mounted)
+        _notice(
+          context,
+          'Нооргийг нээж чадсангүй. Warehouse AI цэснээс дахин сонгоно уу.',
+          failed: true,
+        );
+    } finally {
+      if (mounted) setState(() => openingWorkspace = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -45,6 +93,14 @@ class _ProductsPageState extends State<ProductsPage> {
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (pcAvailable || widget.openWorkspace != null) ...[
+                OutlinedButton.icon(
+                  onPressed: openingWorkspace ? null : _workspace,
+                  icon: const Icon(Icons.auto_awesome_outlined, size: 17),
+                  label: const Text('Warehouse AI'),
+                ),
+                const SizedBox(width: 8),
+              ],
               OutlinedButton.icon(
                 onPressed: widget.apiToken.isEmpty
                     ? null
@@ -236,6 +292,7 @@ class _ProductCreateDialog extends StatefulWidget {
   final String? seedName, seedReference;
   final Iterable<Product>? boxProducts;
   final _BoxRequest? inboxRequest;
+  final _Row? pcDraft;
   final int? requestId;
   final ValueChanged<String>? onCreated;
   const _ProductCreateDialog({
@@ -247,6 +304,7 @@ class _ProductCreateDialog extends StatefulWidget {
     this.seedReference,
     this.boxProducts,
     this.inboxRequest,
+    this.pcDraft,
     this.requestId,
     this.onCreated,
   });
@@ -366,6 +424,7 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
         units = _asMapList(values[2]['data']);
         colors = _asMapList(values[3]['data']);
         sizes = _asMapList(values[4]['data']);
+        if (widget.pcDraft case final draft?) _applyLocalDraft(draft);
         if (widget.inboxRequest != null)
           _applyFields(widget.inboxRequest!.fields);
         loading = false;
@@ -378,6 +437,97 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
         });
       }
     }
+  }
+
+  final unresolved = <String>{};
+  bool duplicate = false;
+
+  void _applyLocalDraft(_Row draft) {
+    String text(Object? x) => x?.toString().trim() ?? '';
+    String? choice(List<_Row> options, Object? value) {
+      final key = text(value);
+      if (key.isEmpty) return null;
+      final match = options
+          .where(
+            (option) =>
+                allowed(option) &&
+                (_codeOf(option) == key ||
+                    [
+                      'name',
+                      'mn_name',
+                      'mnName',
+                      'english_name',
+                      'en_name',
+                      'title',
+                    ].any(
+                      (f) => text(option[f]).toLowerCase() == key.toLowerCase(),
+                    )),
+          )
+          .map(_codeOf)
+          .where((v) => v.isNotEmpty)
+          .toSet()
+          .singleOrNull;
+      if (match == null) unresolved.add(key);
+      return match;
+    }
+
+    final photos = <String, PlatformFile>{};
+    PlatformFile? photo(Object? file) {
+      final key = text(file);
+      if (key.isEmpty) return null;
+      if (photos.containsKey(key)) return photos[key];
+      final data = draft['images']?[key];
+      if (data is! String || data.isEmpty) {
+        unresolved.add('зураг');
+        return null;
+      }
+      final bytes = base64Decode(data);
+      return photos[key] = PlatformFile(
+        name: key,
+        size: bytes.length,
+        bytes: bytes,
+      );
+    }
+
+    name.text = text(draft['title']);
+    code.text = text(draft['ref']);
+    mongolianName.text = text(draft['mnName']);
+    description.text = [
+      draft['mn'],
+      draft['en'],
+    ].map(text).where((s) => s.isNotEmpty).toSet().join('\n\n');
+    categoryCode = choice(
+      categories,
+      draft['categoryCode'] ?? draft['category'],
+    );
+    supplierCode = choice(suppliers, draft['supplierCode'] ?? draft['brand']);
+    productImage = photo(draft['cover']);
+    if (draft['photoWarning'] == true) unresolved.add('зураг');
+    final rows = _asMapList(draft['variants']);
+    final barcodes = <String>{};
+    for (final row
+        in rows.isEmpty
+            ? <_Row>[
+                {'barCode': draft['barcode']},
+              ]
+            : rows) {
+      final v = _NewProductVariant();
+      v.barcode.text = text(row['barCode']);
+      if (v.barcode.text.isNotEmpty) barcodes.add(v.barcode.text.toLowerCase());
+      v.weight.text = text(row['weight']);
+      v.colorCode = choice(colors, row['colorCode']);
+      v.sizeCode = choice(sizes, row['sizeCode']);
+      v.unitCode = choice(units, row['unitCode']);
+      v.image = photo(row['photoFile']);
+      variants.add(v);
+    }
+    variants.removeAt(0).dispose();
+    duplicate = widget.boxProducts!.any(
+      (p) =>
+          barcodes.contains(p.barcode.trim().toLowerCase()) ||
+          (code.text.isNotEmpty &&
+              p.reference.trim().toLowerCase() == code.text.toLowerCase()),
+    );
   }
 
   String _codeOf(Map<String, dynamic> item) =>
@@ -908,6 +1058,27 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
                 spacing: 10,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (widget.pcDraft != null) ...[
+                    const Text(
+                      'Warehouse AI · Энэ компьютерын ноорог. Хадгалахаасаа өмнө бараа, зураг, хувилбараа шалгана уу.',
+                    ),
+                    for (final (label, field) in const [
+                      ('Савлагаа', 'packaging'),
+                      ('Хэмжээ', 'dimensions'),
+                    ])
+                      if ((widget.pcDraft![field] ?? '').toString().isNotEmpty)
+                        Text('$label · ${widget.pcDraft![field]}'),
+                    if (unresolved.isNotEmpty)
+                      Text(
+                        'Тохирох утгыг шалгана уу · ${unresolved.join(', ')}',
+                        style: const TextStyle(color: warningInk),
+                      ),
+                    if (duplicate)
+                      const Text(
+                        'Баркод эсвэл лавлах дугаар давхцаж байна. Бүртгэлтэй барааг шалгана уу.',
+                        style: TextStyle(color: warningInk),
+                      ),
+                  ],
                   if (widget.inboxRequest case final request?) ...[
                     Text(
                       [

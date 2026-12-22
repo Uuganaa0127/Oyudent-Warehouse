@@ -1,0 +1,25 @@
+dialog.warehouse-pc {
+  margin: 0; padding: 0; width: 100%; height: 100%; max-width: none; max-height: none;
+  border: 0; background: #f5f8f7; color: #193631; font: 14px system-ui, sans-serif;
+}
+.warehouse-pc[open] { display: flex; flex-direction: column }
+.warehouse-pc header { display: flex; align-items: center; gap: 14px; padding: 7px 16px;
+  background: #133e3d; color: white; border-bottom: 1px solid #27494a; }
+.warehouse-pc header strong { font-size: 15px; letter-spacing: .1px }
+.warehouse-pc button {
+  font: inherit; font-weight: 600; color: white; background: #22615c; min-height: 36px;
+  border: 1px solid #ffffff45; border-radius: 8px; cursor: pointer; padding: 6px 12px;
+}
+.warehouse-pc button:hover { background: #147767 }
+.warehouse-pc button:focus-visible { outline: 3px solid #66e1bf; outline-offset: 1px }
+.warehouse-pc button.pc-close { font-size: 22px; line-height: 1; border: none; background: transparent }
+.warehouse-pc .pc-close:hover { background: #ffffff25 }
+.warehouse-pc .pc-count { margin-left: auto }
+.warehouse-pc .pc-wait { margin: auto; text-align: center; max-width: 440px; padding: 16px }
+.warehouse-pc iframe { border: 0; width: 100%; flex: 1; min-height: 0 }
+@media(max-width:520px) {
+  .warehouse-pc header { gap: 5px; padding: 6px }
+  .warehouse-pc header strong { font-size: 13px }
+  .warehouse-pc button { padding-inline: 8px; font-size: 12px; min-height:40px }
+}
+@media(max-width:380px) { .warehouse-pc header strong { display:none } }

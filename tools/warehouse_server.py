@@ -2,6 +2,7 @@
 import hashlib
 import threading
 import box_inbox
+import pc_assistant
 import json
 import math
 import os
@@ -152,6 +153,26 @@ class Warehouse(SimpleHTTPRequestHandler):
         else:
             return self.send_error(403)
         url = urlsplit(self.path)
+        if url.path == "/warehouse-pc":
+            # Available without a live login only on the local PC. Never
+            # forward a public reverse proxy request to the desktop tools.
+            if (self.command != "POST" or not origin.startswith("http://")
+                    or self.client_address[0] != "127.0.0.1"
+                    or self.headers.get("Origin") != origin
+                    or self.headers.get("X-Warehouse-PC") != "1"
+                    or self.headers.get("Sec-Fetch-Site","same-origin") != "same-origin"
+                    or any(h in self.headers for h in ("Forwarded","X-Forwarded-For","X-Real-IP"))):
+                return self.send_error(403)
+            try:
+                if url.query:
+                    key = parse_qs(url.query).get("draft", [""])[0]
+                    return self.respond(200, pc_assistant.workspace.draft(key))
+                address = pc_assistant.workspace.open(origin, DB.parent / "assistant")
+                return self.respond(200, {"origin":address})
+            except RuntimeError as exc:
+                return self.respond(503, {"error":str(exc)})
+            except (OSError, ValueError, KeyError, TypeError, TimeoutError):
+                return self.respond(400, {"error":"Could not open the local product workspace."})
         if not url.path.startswith(PREFIX):
             if self.command == "GET":
                 return super().do_GET()

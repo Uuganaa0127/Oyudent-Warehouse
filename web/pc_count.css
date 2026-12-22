@@ -1,0 +1,108 @@
+dialog.oy-count, .oy-count dialog {
+  box-sizing: border-box;
+  width: min(1080px, 96vw);
+  max-width: none;
+  max-height: 94dvh;
+  padding: 0;
+  border: 1px solid #dbe6e4;
+  border-radius: 17px;
+  background: #fff;
+  color: #183732;
+  box-shadow: 0 20px 80px #0b25284d;
+  font: 14px/1.45 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+dialog.oy-count::backdrop, .oy-count dialog::backdrop { background: #0d252ba8 }
+.oy-count *, .oy-count *::before { box-sizing: border-box }
+.oy-count [hidden] { display: none !important }
+.oy-count[open], .oy-count .oc-work { display: flex; flex-direction: column }
+dialog.oy-count:has(.oc-work[hidden]) { width: min(560px, 96vw) }
+.oy-count .oc-work { min-height: min(460px, 68dvh); height: 72dvh }
+.oy-count :is(h2,h3,p) { margin: 0 }
+.oy-count h2 { font-size: 21px }
+.oy-count h3 { font-size: 18px }
+.oy-count p, .oy-count small, .oy-count #oc-branch { color: #536b66 }
+.oy-count input, .oy-count select, .oy-count button {
+  border: 1px solid #c9d8d5;
+  border-radius: 9px;
+  padding: 9px 13px;
+  min-height: 41px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  min-width: 0;
+}
+.oy-count button { cursor: pointer; font-weight: 600 }
+.oy-count button:hover:enabled { background: #edf7f2 }
+.oy-count button:disabled { opacity: .46; cursor: default }
+.oy-count button.oc-primary { border-color: #146652; background: #146652; color: #fff }
+.oy-count button.oc-primary:hover:enabled { background: #105341 }
+.oy-count :focus-visible { outline: 3px solid #259b80; outline-offset: 1px }
+.oy-count :is(header,footer,.oc-tools,.oc-stat,.oc-pages,.oc-actions) {
+  display: flex; align-items: center; gap: 10px; padding: 14px 20px;
+}
+.oy-count header { justify-content: space-between; border-bottom: 1px solid #dae6e3 }
+.oy-count .oc-close { border: 0; font-size: 25px; line-height: 1; flex: none }
+.oy-count .oc-intro {
+  display: grid; justify-items: center; text-align: center;
+  gap: 16px; padding: 55px 18px; max-width: 490px; margin: auto;
+}
+.oy-count .oc-intro svg { color: #12745f }
+.oy-count [role=alert]:empty { display: none }
+.oy-count #oc-error { padding: 10px 20px; background: #fff6f4 }
+.oy-count .oc-tools input { flex: 1 }
+.oy-count .oc-stat { padding-top: 0; flex-wrap: wrap; font-size: 13px; font-weight: 600 }
+.oy-count progress { accent-color: #17785c; flex: 1; min-width: 30px; height: 9px; width: 100px }
+.oy-count #oc-changed { color: #975200 }
+.oy-count .oc-list { flex: 1; min-height: 12rem; overflow-y: auto; overscroll-behavior: contain; border-block: 1px solid #dae6e3 }
+.oy-count .oc-grid {
+  display: grid; grid-template-columns: 2fr 1.45fr 1fr .65fr .75fr .65fr;
+  gap: 14px; align-items: center; padding: 14px 20px;
+}
+.oy-count .oc-grid > span { min-width: 0 }
+.oy-count .oc-grid > span:nth-child(n+4) { text-align: right }
+.oy-count .oc-labels {
+  background: #f1f6f4; color: #48665f; font-weight: 600;
+  font-size: 12px; position: sticky; top: 0; padding-block: 10px; z-index: 1;
+}
+.oy-count button.oc-row {
+  width: 100%; text-align: left; border: 0; border-bottom: 1px solid #e1ebe7;
+  border-radius: 0; scroll-margin-top: 40px;
+}
+.oy-count button.oc-row:focus-visible { outline-offset: -3px }
+.oy-count .oc-row > span:nth-child(2) { font-weight: 400 }
+.oy-count .oc-row small { display: block; font-size: 12px; font-weight: 400; margin-top: 3px }
+.oy-count .oc-green { color: #14735b }
+.oy-count .oc-red, .oy-count .oc-red small, .oy-count [role=alert], .oy-count #oc-undo { color: #af3145 }
+.oy-count .oc-gold, .oy-count .oc-gold small { color: #93530e }
+.oy-count .oc-pages { justify-content: flex-end; padding-block: 8px; font-size: 13px }
+.oy-count .oc-pages button { min-height: 34px; padding-block: 4px; font-size: 18px; line-height: 1 }
+.oy-count #oc-range { margin-right: auto }
+.oy-count footer { background: #f4f9f7; border-top: 1px solid #e1ebe7 }
+.oy-count footer p { flex: 1; font-size: 13px }
+.oy-count #oc-editor { width: min(94vw, 420px); padding: 22px }
+.oy-count form, .oy-count label { display: grid; gap: 14px }
+.oy-count label { display: block; font-weight: 600 }
+.oy-count label input { display: block; width: 100%; margin-top: 5px; font-size: 16px; font-weight: 400 }
+.oy-count .oc-actions { padding: 0; flex-wrap: wrap; justify-content: flex-end }
+.oy-count #oc-undo { margin-right: auto }
+@media(max-width: 770px) {
+  dialog.oy-count { width: 100vw; max-height: 100dvh; border-radius: 0 }
+  .oy-count .oc-work { height: calc(100dvh - 96px); min-height: 345px }
+  .oy-count :is(header,footer,.oc-tools,.oc-stat,.oc-pages) { flex-wrap: wrap; gap: 7px; padding-inline: 12px }
+  .oy-count header { flex-wrap: nowrap; padding-block: 10px }
+  .oy-count .oc-tools input { flex: 1 0 100%; font-size: 16px }
+  .oy-count .oc-tools select { flex: 1 }
+  .oy-count .oc-labels { display: none }
+  .oy-count button.oc-row { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; padding: 13px }
+  .oy-count .oc-row > span:first-child { grid-column: span 3 }
+  .oy-count .oc-row > span:nth-child(2) { grid-column: span 2 }
+  .oy-count .oc-row > span:nth-child(n+4) { text-align: left }
+  .oy-count .oc-row > span:nth-child(n+3)::before {
+    content: attr(data-label); display: block; font-size: 11px; color: #536b66; font-weight: 500
+  }
+  .oy-count footer p { flex: 0 0 100%; font-size: 12px }
+  .oy-count footer button { flex: 1 1 auto; padding-inline: 7px; font-size: 13px }
+  .oy-count .oc-actions button { font-size: 13px; padding-inline: 8px }
+}

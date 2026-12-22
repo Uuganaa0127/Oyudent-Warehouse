@@ -67,7 +67,13 @@ def icon():
     return header+data
 
 
-def build(runtime, webview, output):
+NODE = "node-v24.24.0-win-x64"
+NODE_HASH = "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc"
+
+
+def build(runtime, webview, node, output):
+    if hashlib.sha256(node.read_bytes()).hexdigest() != NODE_HASH:
+        raise ValueError("Unexpected Windows Node.js distribution")
     if hashlib.sha256(webview.read_bytes()).hexdigest()!=WEBVIEW_HASH:
         raise ValueError("Unexpected WebView2 SDK archive")
     if hashlib.sha256(runtime.read_bytes()).hexdigest()!=RUNTIME_HASH:
@@ -84,7 +90,7 @@ def build(runtime, webview, output):
     expected = f"Oyudent-Warehouse-{match[1]}-Windows-x64.exe"
     if output.name != expected:
         raise ValueError("Use the release filename "+expected)
-    for name in ("index.html","main.dart.js","flutter_bootstrap.js","box_photos.js","canvaskit/canvaskit.wasm"):
+    for name in ("index.html","main.dart.js","flutter_bootstrap.js","box_photos.js","warehouse_pc.js","pc_count.js","canvaskit/canvaskit.wasm"):
         if not (web/name).is_file():
             raise FileNotFoundError(name)
     output.parent.mkdir(parents=True,exist_ok=True)
@@ -106,7 +112,18 @@ def build(runtime, webview, output):
                 put("tools/WebView2Loader.dll",check_sdk(sdk))
                 for name in ("LICENSE.txt","NOTICE.txt"):
                     put("tools/WebView2-"+name,sdk.read(name))
-            for source in (HERE/"desktop.py",HERE.parent/"warehouse_server.py",HERE.parent/"box_inbox.py",ico):
+            with zipfile.ZipFile(node) as runtime_js:
+                for name in ("node.exe", "LICENSE"):
+                    put("assistant/"+name,runtime_js.read(NODE+"/"+name))
+            # Never bundle Product-data, the installed model, or this PC's settings.
+            app = ROOT/"assistant"
+            for pattern in ("*.mjs", "*.py", "public/*.js", "public/*.css", "public/*.html"):
+                for src in sorted(app.glob(pattern)):
+                    if not src.is_file() or src.is_symlink():
+                        raise ValueError("Unexpected assistant source file")
+                    put(src.relative_to(ROOT).as_posix(), src.read_bytes())
+            for source in (HERE/"desktop.py",HERE.parent/"warehouse_server.py",
+                           HERE.parent/"pc_assistant.py",HERE.parent/"box_inbox.py",ico):
                 put("tools/"+source.name,source.read_bytes())
             for asset in sorted(web.rglob("*")):
                 if asset.is_file() and not asset.name.startswith(".") and not asset.name.endswith(".symbols"):
@@ -130,6 +147,7 @@ if __name__ == "__main__":
     args=argparse.ArgumentParser(description=__doc__)
     args.add_argument("runtime",type=Path)
     args.add_argument("webview",type=Path)
+    args.add_argument("node",type=Path)
     args.add_argument("output",type=Path)
     options=args.parse_args()
-    build(options.runtime,options.webview,options.output.resolve())
+    build(options.runtime,options.webview,options.node,options.output.resolve())

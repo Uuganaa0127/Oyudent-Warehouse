@@ -53,3 +53,5 @@ node_modules/
 
 /.warehouse/
 __pycache__/
+/assistant/Product-data/
+/assistant/runtime/

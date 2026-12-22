@@ -283,6 +283,14 @@ class _LoginPageState extends State<LoginPage> {
                       style: TextStyle(color: muted, fontSize: 11),
                     ),
                   ),
+                  if (pcAvailable)
+                    Center(
+                      child: TextButton.icon(
+                        onPressed: loginBusy ? null : () => openPC(false),
+                        icon: const Icon(Icons.offline_bolt_outlined, size: 18),
+                        label: const Text('Бараа · Офлайн ажиллах'),
+                      ),
+                    ),
                   const Center(child: _VersionButton()),
                   if (!OyudentApi.warehouseServer) ...[
                     Center(

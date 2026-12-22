@@ -1,10 +1,23 @@
 # Oyudent Warehouse
 
-A Windows desktop and web app for Тойм, Агуулах, Бараа, Орлого, Тооллого, Туслах утга, and Хяналт. Sign in with an existing Oyudent admin account. Both phone and desktop use the same API and branch stock as the POS. An internet connection is required.
+A Windows desktop and web app for Тойм, Агуулах, Бараа, Орлого, Тооллого, Туслах утга, and Хяналт. Sign in with an existing Oyudent admin account. Both phone and desktop use the same API and branch stock as the POS. Live inventory and admin sign-in require an internet connection. You can work on saved product drafts and exported stock lists offline on the PC.
+
+## Бараа → Warehouse AI
+
+Select **Warehouse AI** in **Бараа**. When you are offline, choose **Бараа · Офлайн ажиллах** from the sign-in screen. Both open the same PC library. The local tools run only on the computer serving Warehouse. A public deployment or remote phone cannot access the PC workspace.
+
+- **Бараа нэмэх** lets you add photos, crop images, extract from a PDF, create variants and maintain English and Mongolian descriptions. Choose **Шошго унших** for local Windows OCR or paste the printed text. Review the proposals before filling blank fields. Codes, pack sizes and dates need human verification.
+- Select **Ноорог хадгалах**. When signed in, **Маягтад оруулах** opens the Warehouse form. Check photo matches, codes and any duplicate warnings. Registration and adding variants use the existing admin workflow. Stock is received only through **Орлого**.
+- Select **CSV тооллого** and load one branch’s stock CSV exported from Warehouse. Search by item or code, filter low stock and upcoming expiry, enter physical quantities and correct expiry dates. Download a draft to resume later or a report to review differences. Closing the dialog discards any unsaved changes. CSV files never post live stock changes.
+- Use the product library to search, reuse approved translations, edit the glossary, review corrections and export files grouped by brand. Under **Сургалт**, transfer approved data and models by folder. The integrated PC library starts empty. To bring over earlier approved work use a trusted folder exported from Warehouse AI. Drafts stay on the source computer.
+- **PC AI** and **Интернэт** are independent switches. Both default to off. The server checks the NVIDIA driver at startup. Supported GeForce RTX families are 3060–3090, 4060–4090 and 5060–5090, including their Ti, SUPER and Laptop versions. The card determines eligibility. Actual free memory, runtime, driver and installed model determine which workloads work. PCs without a supported GPU can still use manual tools.
+- For translation, enable PC AI on a compatible PC. Connect local Unsloth Studio, or on Windows x64 enable Интернэт, select **Set up Qwen3**, choose 4B (2.5 GB) or 8B (5.03 GB) and confirm the model and runtime download. Choose 4B first on an 8 GB card. Turn Интернэт off after setup to use the installed translator offline. Optional training requires Unsloth, suitable GPU memory and the correct training base. Cache that base first for offline training.
+- The assistant's internet switch covers its supplier research, browser links, downloading, remote registration and optional private sync. The live Warehouse API, version checks and optional Kimi invoice and box recognition have separate settings. Supplier searches can use an external browser. Paste the page URL, a copied photo or a screenshot into the editor. The standalone desktop app has a separate embedded source browser.
+- Anyone using this OS account can open the local library. It is separate from live branch inventory. The Windows app stores PC files in `%LOCALAPPDATA%/Oyudent/Warehouse/data/assistant`. A development server uses `.warehouse/assistant`. Protect this folder and back it up. The browser communicates with a local child service and passes a selected draft ID. It does not give the assistant the main Warehouse token.
 
 ## Windows desktop
 
-Close the previous launcher with **Stop and exit** before opening the 1.3.0 x64 EXE. It opens a resizable Windows application window with an embedded Microsoft Edge WebView2 control. Warehouse starts its own loopback service on port 8781. No browser tab is needed. Close the window and confirm to exit. Reopening the same build while it is running brings the window to the front.
+Close the previous launcher with **Stop and exit** before opening the 1.4.0 x64 EXE. It opens a resizable Windows application window with an embedded Microsoft Edge WebView2 control. Warehouse starts its own loopback service on port 8781. No browser tab is needed. Close the window and confirm to exit. Reopening the same build while it is running brings the window to the front.
 
 Install the [Microsoft WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) if the runtime is missing. The package includes the loader. Data stays under `%LOCALAPPDATA%/Oyudent/Warehouse`. The desktop profile is separate from browser storage. Finish or export any unsent browser drafts before switching. Local box requests are shared only by clients connected to the same warehouse server.
 
@@ -16,14 +29,16 @@ A published stable release needs the tag `vX.Y.Z` and the uploaded file `Oyudent
 
 ### Building a versioned Windows executable
 
-Set `version: X.Y.Z+N` in `pubspec.yaml`. Increase N for every build and X.Y.Z for every new stable release. Each of the four numbers must fit in 16 bits. Flutter, the launcher and Windows file details use the same version. The following example uses Flutter 3.47.2, Go 1.27, Python 3.9+ and go-winres on the build machine. Put the Go bin directory on PATH. Use the official [Windows embeddable Python archive](https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip) as the runtime input. Download the [Microsoft WebView2 SDK NuGet package](https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.3650.58/microsoft.web.webview2.1.0.3650.58.nupkg) as `webview.nupkg`. The packager verifies both checksums, the COM method slots and callback IDs.
+Set `version: X.Y.Z+N` in `pubspec.yaml`. Increase N for every build and X.Y.Z for every new stable release. Each of the four numbers must fit in 16 bits. Flutter, the launcher and Windows file details use the same version. The following example uses Flutter 3.47.2, Go 1.27, Python 3.9+ and go-winres on the build machine. Put the Go bin directory on PATH. Use the official [Windows embeddable Python archive](https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip) as the runtime input. Download the [Microsoft WebView2 SDK NuGet package](https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.3650.58/microsoft.web.webview2.1.0.3650.58.nupkg) as `webview.nupkg`. Download [Node.js 24.24.0 for Windows x64](https://nodejs.org/dist/v24.24.0/node-v24.24.0-win-x64.zip) as the third build input. The packager verifies all three checksums, the COM method slots and callback IDs. Node.js 24.2 or later is also required on the development machine for assistant tests. Set OY_NODE to its absolute executable path if it is outside PATH.
 
     go install github.com/tc-hib/go-winres@v0.3.3
     flutter pub get
-    flutter test --dart-define=WAREHOUSE_INBOX=true
-    flutter build web --no-web-resources-cdn --dart-define=WAREHOUSE_INBOX=true
-    python3 tools/windows/build.py python-3.14.11-embed-amd64.zip webview.nupkg build/Oyudent-Warehouse-1.3.0-Windows-x64.exe
-    python3 tools/windows/check.py build/Oyudent-Warehouse-1.3.0-Windows-x64.exe
+    (cd assistant && node --test)
+    node --test tools/test_pc_count.cjs
+    flutter test --dart-define=WAREHOUSE_INBOX=true --dart-define=WAREHOUSE_PC=true
+    flutter build web --no-web-resources-cdn --dart-define=WAREHOUSE_INBOX=true --dart-define=WAREHOUSE_PC=true
+    python3 tools/windows/build.py python-3.14.11-embed-amd64.zip webview.nupkg node-v24.24.0-win-x64.zip build/Oyudent-Warehouse-1.4.0-Windows-x64.exe
+    python3 tools/windows/check.py build/Oyudent-Warehouse-1.4.0-Windows-x64.exe
 
 The package check compares Windows version resources with the embedded web build and tests the bundled server on loopback. Before publishing, run the EXE on Windows x64. Check sign-in, maximize, minimize, restore, a second launch, CSV download and exit. Confirm the server shuts down with the window. No step here publishes files or tags.
 
@@ -34,7 +49,7 @@ Use Flutter with Dart 3.13.2 or a compatible later 3.x release and Python 3.9+. 
     flutter pub get
     flutter test --dart-define=WAREHOUSE_SERVER=true
     python3 -B -m unittest discover -s tools -p 'test_*.py'
-    flutter build web --no-web-resources-cdn --dart-define=WAREHOUSE_SERVER=true
+    flutter build web --no-web-resources-cdn --dart-define=WAREHOUSE_SERVER=true --dart-define=WAREHOUSE_PC=true
     python3 tools/warehouse_server.py
 
 Open [the sign-in page](http://127.0.0.1:8781/). On Windows, use `py -3` for Python.

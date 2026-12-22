@@ -38,7 +38,7 @@ with TemporaryDirectory() as tmp:
         names=files.namelist()
         assert len(set(names)) == len(names)
         assert not any(n.endswith((".sqlite3",".db",".env")) for n in names)
-        assert all(n.startswith(("build/web/","tools/")) or n=="LICENSE-Go.txt" for n in names)
+        assert all(n.startswith(("build/web/","tools/","assistant/")) or n=="LICENSE-Go.txt" for n in names)
         for f in ("pythonw.exe","python314.dll","_ssl.pyd","_sqlite3.pyd","_ctypes.pyd"):
             assert files.read("tools/"+f).startswith(b"MZ")
         dll = files.read("tools/WebView2Loader.dll")
@@ -49,11 +49,21 @@ with TemporaryDirectory() as tmp:
         assert b"os.startfile" not in window and b"webbrowser.open" not in window
         assert b"CreateCoreWebView2EnvironmentWithOptions" in window and b'"Navigate"' in window
         print("WebView2 desktop host and x64 loader verified.")
-        for src in (root/"tools/box_inbox.py", root/"tools/warehouse_server.py",root/"tools/windows/desktop.py"):
+        for src in (root/"tools/pc_assistant.py",root/"tools/box_inbox.py", root/"tools/warehouse_server.py",root/"tools/windows/desktop.py"):
             assert files.read("tools/"+src.name)==src.read_bytes()
         for n in names:
             if n.startswith("build/web/"):
                 assert files.read(n)==(root/n).read_bytes()
+        assert files.read("assistant/node.exe").startswith(b"MZ")
+        assert files.read("assistant/LICENSE")
+        expected = set()
+        for pattern in ("*.mjs", "*.py", "public/*.js", "public/*.css", "public/*.html"):
+            for src in (root/"assistant").glob(pattern):
+                key = src.relative_to(root).as_posix()
+                expected.add(key)
+                assert files.read(key)==src.read_bytes()
+        assert not any("receiving." in key for key in expected)
+        assert {n for n in names if n.startswith("assistant/")} == expected | {"assistant/node.exe","assistant/LICENSE"}
         files.extractall(directory)
         print(len(names),"files checked. x64 GUI and application data verified.")
     sys.path.insert(0,str(directory/"tools"))
@@ -74,7 +84,22 @@ with TemporaryDirectory() as tmp:
             except urllib.error.HTTPError as error:
                 assert error.code==code
         assert (directory/"profile/data/counts.sqlite3").is_file()
+        request = urllib.request.Request(address+"/warehouse-pc",method="POST",
+            headers={"Origin":address, "X-Warehouse-PC":"1"})
+        with urllib.request.urlopen(request,timeout=42) as response:
+            origin=json.load(response)["origin"]
+        assert origin.startswith("http://127.0.0.1:")
+        with urllib.request.urlopen(origin+"/api/state",timeout=6) as response:
+            state=json.load(response)
+            assert state["pc"]["ai"] is False and state["pc"]["internet"] is False
+            assert not state["records"]
+        for name in ("pc.js","pc.css","app.js","variants.js"):
+            with urllib.request.urlopen(origin+"/"+name,timeout=5) as response:
+                assert "frame-ancestors "+address in response.headers["Content-Security-Policy"]
+                assert response.read() == (root/"assistant/public"/("warehouse.js" if name=="app.js" else name)).read_bytes()
+        print("Local assistant startup, embedded UI and default offline settings passed.")
         print("Packaged server, browser assets, access controls and separate storage passed.")
     finally:
+        desktop.host.pc_assistant.workspace.close()
         server.shutdown()
         server.server_close()
