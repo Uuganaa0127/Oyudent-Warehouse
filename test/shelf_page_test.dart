@@ -39,6 +39,18 @@ class _Api extends OyudentApi {
   }
 
   @override
+  Future<Map<String, dynamic>> counts(
+    String branch, {
+    String? id,
+    List<Map<String, dynamic>>? rows,
+  }) async {
+    saved = rows!.single;
+    return {
+      'data': {'id': 1},
+    };
+  }
+
+  @override
   Future<Map<String, dynamic>> post(
     String path,
     Map<String, dynamic> payload,
@@ -94,9 +106,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Хадгалах'));
     await tester.pumpAndSettle();
-    expect(api.saved?['quantity'], '8');
+    expect(api.saved?['counted'], '8');
     expect(api.saved?['expected'], '10.000');
-    expect(api.saved?['from_id'], 'a');
+    expect(api.saved?['location_id'], 'a');
     expect(tester.takeException(), isNull);
   });
 }

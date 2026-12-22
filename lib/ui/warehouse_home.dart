@@ -6,7 +6,9 @@ class WarehouseHome extends StatefulWidget {
     required this.token,
     required this.userName,
     this.userId,
+    this.countAccess = CountAccess.none,
   });
+  final CountAccess countAccess;
   final String? userId;
   final String token, userName;
   @override
@@ -22,6 +24,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
     'Тойм',
     'Тооллого',
     'Агуулах',
+    'Тооллого хянах',
   ];
   static const icons = [
     Icons.inventory_2_outlined,
@@ -31,6 +34,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
     Icons.dashboard_outlined,
     Icons.playlist_add_check_rounded,
     Icons.warehouse_outlined,
+    Icons.fact_check_rounded,
   ];
   late final api = OyudentApi(widget.token);
   List<Map<String, dynamic>> branches = [], catalog = [];
@@ -225,13 +229,37 @@ class _WarehouseHomeState extends State<WarehouseHome> {
 
   @override
   Widget build(BuildContext context) {
-    const order = [4, 6, 0, 1, 5, 3, 2];
+    final order = [
+      4,
+      6,
+      0,
+      1,
+      5,
+      if (widget.countAccess != CountAccess.none) 7,
+      3,
+      2,
+    ];
     final wide = MediaQuery.sizeOf(context).width >= 980;
     return _WarehouseLayout(
       user: widget.userName,
       selected: order.indexOf(tab),
       entries: [for (final i in order) (title: labels[i], icon: icons[i])],
       onSelect: (index) {
+        if (order[index] == 7) {
+          Navigator.push<void>(
+            context,
+            MaterialPageRoute(
+              builder: (_) => _CountReview(
+                api: api,
+                canDecide: widget.countAccess == CountAccess.decide,
+                onChanged: () {
+                  if (mounted) load();
+                },
+              ),
+            ),
+          );
+          return;
+        }
         if (order[index] == 5) {
           if (!busy && issue == null && branch != null) {
             hub.startCount(context, '', false);

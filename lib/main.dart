@@ -50,6 +50,7 @@ part 'ui/shipment_pricing.dart';
 part 'ui/warehouse_dashboard.dart';
 part 'ui/branch_overview.dart';
 part 'ui/warehouse_count.dart';
+part 'ui/count_review.dart';
 part 'ui/box_request.dart';
 part 'ui/box_inbox.dart';
 part 'ui/live_invoices.dart';

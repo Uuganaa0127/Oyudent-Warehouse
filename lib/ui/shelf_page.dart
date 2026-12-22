@@ -84,11 +84,30 @@ class _ShelfPageState extends State<ShelfPage> {
     if (saving) return;
     setState(() => saving = true);
     try {
-      await widget.api.post('/warehouse/locations', body);
+      final count = body['kind'] == 'count';
+      if (count) {
+        final reply = await widget.api.counts(
+          widget.branch,
+          rows: [
+            {
+              'stock_id': body['stock_id'],
+              'location_id': body['from_id'],
+              'expected': body['expected'],
+              'counted': body['quantity'],
+              'at': DateTime.now().toUtc().toIso8601String(),
+            },
+          ],
+        );
+        if (reply['data']?['id'] == null)
+          throw const FormatException('Тайлан хадгалагдсангүй.');
+      } else {
+        await widget.api.post('/warehouse/locations', body);
+      }
       if (!mounted) return;
       widget.onChanged?.call();
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Хадгаллаа')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(count ? 'Батлуулахаар илгээлээ.' : 'Хадгаллаа')),
+      );
       await load();
     } catch (e) {
       if (mounted)
@@ -408,7 +427,7 @@ class _ShelfPageState extends State<ShelfPage> {
                   ),
                   if (count)
                     const Text(
-                      'Зөрүүг түүхэнд бүртгэнэ. Үлдэгдэл өөрчлөгдөхгүй.',
+                      'Админ батлахад энэ тавиурын зөрүүгээр үлдэгдэл засагдана.',
                     ),
                 ],
               ),

@@ -19,9 +19,8 @@ class OyudentApi {
     String? id,
     List<Map<String, dynamic>>? rows,
   }) async {
-    if (!warehouseServer) throw UnsupportedError('Warehouse server required');
     final uri = Uri.parse(
-      '$baseUrl/counts',
+      '$baseUrl/warehouse/counts',
     ).replace(queryParameters: {'branch_id': branch, if (id != null) 'id': id});
     final request = rows == null
         ? http.get(uri, headers: _headers)

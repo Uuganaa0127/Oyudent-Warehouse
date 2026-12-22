@@ -173,8 +173,9 @@ void main() {
           await tap('Тооллого CSV татах');
           expect(picker.csv, contains('LOT-7'));
           expect(picker.csv, contains('Tester'));
-          if (const bool.fromEnvironment('WAREHOUSE_SERVER')) {
-            await tap('Тайлан хадгалах');
+          {
+            await tap('Батлуулахаар илгээх');
+            expect(submitted.single['stock_id'], 'lot-7');
             expect(submitted.single['counted'], 0);
             expect(submitted.single['expected'], 7);
             await t.tap(find.byTooltip('Миний тооллогууд'));
@@ -186,7 +187,7 @@ void main() {
         },
         () => MockClient((req) async {
           final path = req.url.path;
-          if (path.endsWith('/warehouse-api/counts')) {
+          if (path.endsWith('/warehouse/counts')) {
             expect(req.url.queryParameters['branch_id'], '2');
             expect(req.headers['Authorization'], 'Bearer test');
             if (req.method == 'POST') {
@@ -216,11 +217,19 @@ void main() {
               ? [
                   {
                     'product_id': 9,
+                    'id': 'lot-7',
                     'product_name': 'Resin',
                     'barcode': '8901',
                     'quantity': 7,
                     'lot_no': 'LOT-7',
                     'warehouse_name': 'Shelf A',
+                  },
+                  {
+                    'id': 'virtual',
+                    'product_id': 10,
+                    'in_invoice_id': '00000000-0000-0000-0000-000000000000',
+                    'quantity': 0,
+                    'product_name': 'Placeholder',
                   },
                 ]
               : [];

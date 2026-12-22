@@ -136,6 +136,7 @@ class _LoginPageState extends State<LoginPage> {
         MaterialPageRoute(
           builder: (_) => WarehouseHome(
             token: accessToken,
+            countAccess: CountAccess.fromUser(userMap),
             userName: displayName,
             userId: (userMap["id"] ?? username).toString(),
           ),

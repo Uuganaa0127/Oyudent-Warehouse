@@ -15,7 +15,7 @@ Use Flutter with Dart 3.13.2 or a compatible later 3.x release and Python 3.9+. 
 
 Open [the sign-in page](http://127.0.0.1:8781/). On Windows, use `py -3` for Python.
 
-The local server binds to loopback. It forwards the warehouse app's admin calls to the fixed Oyudent HTTPS API, without storing login credentials. Receiving and editing records affect actual inventory. The server saves count reports in `.warehouse/counts.sqlite3` outside the web root. Keep this directory private and backed up. Each report belongs to the verified user and branch. A retry with unchanged count rows returns the original report.
+The local server binds to loopback. It forwards the warehouse app's admin calls to the fixed Oyudent HTTPS API, without storing login credentials. Receiving and editing records affect actual inventory. New count reports go to admin-back PostgreSQL via `/warehouse/counts` in both build modes. The local SQLite file still holds box requests and any legacy reports. Keep it private and backed up. Legacy reports are not automatically imported or approved. Each report belongs to the verified user and branch. A retry with unchanged count rows returns the original report.
 
 ## Static deployment
 
@@ -51,11 +51,19 @@ Barcode decoding uses the bundled @zxing/library 0.21.3. Its license is in web/v
 
 **Нийт өртөг** uses the full branch's available quantities multiplied by acquisition unit cost. Missing costs are looked up in the branch's receipt details by stock or receipt, product, variant and warehouse. An ambiguous or unavailable cost is excluded and flagged. Sale prices are never substituted. The dashboard filters affect the product list only.
 
+## Reviewing counts in Warehouse
+
+Sign in again after permission changes. Open **Тооллого хянах** in the navigation menu. Search all reports by number, branch or employee, open a pending report and check its branch, lots and differences. **Батлах** applies the differences after confirmation. **Буцаах** requires a reason and leaves stock unchanged. Both clients use the same decision API. If another reviewer has already acted, reopen the list to see the outcome.
+
+Review requires GET_API_V1_WAREHOUSE_COUNTS_REVIEW. Decisions also require POST_API_V1_WAREHOUSE_COUNTS_DECISION. SUPER_ADMIN can perform both.
+
 ## Quick counts and missing items
 
 Choose **Тооллого** in navigation or **Тоолох** on the dashboard after signing in. Select a location and search or scan a code. A unique match opens the quantity entry on scan or Enter. Choose the correct lot when there are several matches. Enter the physical count, including zero for an empty shelf. Press Enter or **Хадгалаад үргэлжлүүлэх** for the next item. Check **Зөрүү хянах** to compare the count with the branch stock snapshot.
 
-Browser drafts are separate for each user and branch. Reopening a count after refreshing live stock discards changed rows for recounting. **Тооллого CSV татах** exports the current draft. **Тайлан хадгалах** saves the report to this warehouse server and clears the submitted entries from the draft. Use the history icon **Миний тооллогууд** to review saved counts. Reports are snapshots and do not post inventory adjustments to Oyudent.
+Browser drafts are separate for each user and branch. Reopening a count after refreshing live stock discards changed rows for recounting. **Тооллого CSV татах** exports the current draft. **Батлуулахаар илгээх** sends the report to admin-back. Only confirmed submissions clear the draft. Use **Миний тооллогууд** to see status and rejection reasons. Virtual zero-stock rows without a receipt are excluded. Use receiving to establish a new lot.
+
+Deploy admin-back first, then Admin and Warehouse. The backend installs `inventory_count` with the shelf schema. Admin → Агуулах → Тооллогын тайлан (`/inventory-counts`) uses GET `/warehouse/counts/review`. Grant POST_API_V1_WAREHOUSE_COUNTS_DECISION only to designated approvers. SUPER_ADMIN already has access. The decision endpoint applies all lot differences together through the existing ledger. Rejection requires a reason and leaves stock unchanged. If balances changed, return the report and recount after refreshing. For a whole lot, increases go to unassigned stock and reductions follow shelf code order. For a specific shelf use Тавиурын тооллого instead.
 
 ### Registering an unfamiliar product from a box
 
@@ -77,7 +85,7 @@ For a static site, share photos or the JPG manually. The recipient can open **Б
 
 Under **Хяналт**, choose **Тавиурын тооллого** to record a shelf count in the Oyudent API. **Барааны хөдөлгөөн** displays up to 200 recent shelf changes and counts. Use **Тавиурын байршил** to manage locations and print QR codes, **Хугацааны хяналт** to check expiry dates and **Цувралын мөрдөлт** to trace a lot across authorized branches and delivered orders.
 
-The **Тооллого** page also links to **Тавиурын тооллого**. This action opens the shelf workflow. It does not send existing draft rows. A shelf count uses the exact stock ID, location and expected quantity from the live shelf list. Saving a shelf count records the difference in the live history without posting an inventory correction.
+The **Тооллого** page also links to **Тавиурын тооллого**. This action opens the shelf workflow. It does not send existing draft rows. A shelf count uses the exact stock ID, location and expected quantity from the live shelf list. Submitting a shelf count sends a single-line report for approval. Approval adjusts that shelf and the lot total together.
 
 ## Shelf rollout
 

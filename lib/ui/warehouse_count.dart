@@ -116,7 +116,15 @@ class _QuickCountState extends State<_QuickCount>
   @override
   void initState() {
     super.initState();
-    lines = hub.products.map(_StockLine.new).toList();
+    // Zero-stock catalogue placeholders have no lot against which to post a delta.
+    lines = hub.stock
+        .where(
+          (r) =>
+              (r['stock_id'] ?? r['id']) != null &&
+              r['in_invoice_id'] != '00000000-0000-0000-0000-000000000000',
+        )
+        .map((r) => _StockLine(Product.fromApi(r)))
+        .toList();
     final occurrences = <String, int>{};
     for (final l in lines) {
       final row = l.product.apiStock;
@@ -428,9 +436,9 @@ class _QuickCountState extends State<_QuickCount>
     final rows = [
       for (final e in snapshot.entries)
         <String, dynamic>{
-          'key': e.key,
-          'product': e.value.line.product.name,
-          'detail': _countDescription(e.value.line),
+          'stock_id':
+              e.value.line.product.apiStock?['stock_id'] ??
+              e.value.line.product.apiStock?['id'],
           'expected': e.value.line.qty,
           'counted': e.value.value,
           'at': e.value.at.toUtc().toIso8601String(),
@@ -446,12 +454,15 @@ class _QuickCountState extends State<_QuickCount>
       }
       book.save();
       if (mounted)
-        _notice(context, 'Тооллого #$id хадгалагдлаа. Үлдэгдэл өөрчлөгдөөгүй.');
-    } catch (_) {
+        _notice(
+          context,
+          'Тооллого #$id админд илгээгдлээ. Батлахыг хүлээж байна.',
+        );
+    } catch (e) {
       if (mounted)
         _notice(
           context,
-          'Хадгалалт баталгаажаагүй. Түүхээ шалгаад дахин оролдоно уу.',
+          '${e.toString().replaceFirst('Exception: ', '')} Мөрүүдийг арилгаагүй. Түүхээ шалгана уу.',
           failed: true,
         );
     } finally {
@@ -478,12 +489,12 @@ class _QuickCountState extends State<_QuickCount>
               onPressed: export,
               label: const Text('Тооллого CSV татах'),
             ),
-            if (OyudentApi.warehouseServer)
-              FilledButton.icon(
-                icon: const Icon(Icons.cloud_done_outlined),
-                label: Text(saving ? 'Хадгалж байна…' : 'Тайлан хадгалах'),
-                onPressed: saving ? null : submitReport,
-              ),
+
+            FilledButton.icon(
+              icon: const Icon(Icons.cloud_done_outlined),
+              label: Text(saving ? 'Хадгалж байна…' : 'Батлуулахаар илгээх'),
+              onPressed: saving ? null : submitReport,
+            ),
           ],
         ),
         Expanded(
@@ -540,12 +551,11 @@ class _QuickCountState extends State<_QuickCount>
     appBar: AppBar(
       title: const Text('Тооллого'),
       actions: [
-        if (OyudentApi.warehouseServer)
-          IconButton(
-            tooltip: 'Миний тооллогууд',
-            icon: const Icon(Icons.history),
-            onPressed: history,
-          ),
+        IconButton(
+          tooltip: 'Миний тооллогууд',
+          icon: const Icon(Icons.history),
+          onPressed: history,
+        ),
         Padding(
           padding: const EdgeInsets.only(right: 12),
           child: const _SessionBadge(),
@@ -570,7 +580,7 @@ class _QuickCountState extends State<_QuickCount>
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
                 child: Text(
-                  '${hub.location} · ${book.persistent ? "Ноорог энэ төхөөрөмжид хадгалагдана." : "Тооллого зөвхөн энэ цонхонд түр хадгалагдана."} Үлдэгдэл өөрчлөгдөхгүй.'
+                  '${hub.location} · ${book.persistent ? "Ноорог энэ төхөөрөмжид хадгалагдана." : "Тооллого зөвхөн энэ цонхонд түр хадгалагдана."} Баталсны дараа үлдэгдэл засагдана.'
                   '${book.invalidated > 0 ? " Үлдэгдэл өөрчлөгдсөн ${book.invalidated} мөрийг дахин тоолно уу." : ""}',
                   style: const TextStyle(color: _subtle, fontSize: 12),
                 ),
@@ -735,7 +745,9 @@ class _CountHistoryState extends State<_CountHistory> {
           if (snap.hasError)
             return Center(
               child: TextButton(
-                onPressed: () => setState(() => rows = load()),
+                onPressed: () => setState(() {
+                  rows = load();
+                }),
                 child: const Text('Тайлан татаж чадсангүй. Дахин оролдох'),
               ),
             );
@@ -757,7 +769,13 @@ class _CountHistoryState extends State<_CountHistory> {
                     .substring(0, 16);
                 return ListTile(
                   title: Text('${widget.hub.location} · #${r['id']}'),
-                  subtitle: Text('$date · ${r['n']} мөр'),
+                  subtitle: Text(
+                    "$date · ${r['n']} мөр · ${switch (r['status']) {
+                      'approved' => 'Баталсан',
+                      'rejected' => 'Буцаасан · ${r['reason']}',
+                      _ => 'Хүлээгдэж байна',
+                    }}",
+                  ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Navigator.push<void>(
                     context,
@@ -768,7 +786,8 @@ class _CountHistoryState extends State<_CountHistory> {
                   ),
                 );
               }
-              final diff = (r['counted'] as num) - (r['expected'] as num);
+              final diff =
+                  num.parse('${r['counted']}') - num.parse('${r['expected']}');
               return ListTile(
                 title: Text(_joinFields([r['product'], r['detail']])),
                 subtitle: Text(

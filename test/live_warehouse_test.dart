@@ -162,6 +162,7 @@ void main() {
             data = a
                 ? [
                     {
+                      'id': 'costed',
                       'product_name': 'Costed',
                       'product_id': 2,
                       'quantity': 2,
@@ -176,6 +177,7 @@ void main() {
                       'in_invoice_id': 'rec3',
                     },
                     {
+                      'id': 'unknown',
                       'product_name': 'Unknown',
                       'product_id': 4,
                       'quantity': 5,
