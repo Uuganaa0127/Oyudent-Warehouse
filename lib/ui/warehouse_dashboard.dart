@@ -378,6 +378,7 @@ class _StockLine {
   final Product product;
   late final String lot, place, variant;
   String get shelf => product.apiStock?['shelf_label']?.toString() ?? '';
+  late final String invoice = _invoiceNumber(product.apiStock ?? const {});
   String get address => [place, shelf].where((s) => s.isNotEmpty).join(' · ');
   late final DateTime? date;
   late final int? days;
@@ -412,6 +413,11 @@ class _StockLine {
   ].join(' ').toLowerCase();
 }
 
+String _branchCsvName(String kind, String location) {
+  final name = location.replaceAll(RegExp(r'[^a-zA-Z0-9а-яА-ЯёЁӨөҮү_-]+'), '-');
+  return '$kind-$name-${_opsDate(DateTime.now())}.csv';
+}
+
 String _csvField(String value) {
   // Spreadsheet programs can interpret untrusted names and codes as formulas.
   final safe = RegExp(r'^\s*[=+@-]').hasMatch(value) ? "'$value" : value;
@@ -432,6 +438,7 @@ String _warehouseCsv(List<_StockLine> lines, String location) {
     'Агуулах',
     'Тавиур',
     'Лот',
+    'Нэхэмжлэхийн дугаар',
     'Дуусах огноо',
     'Үлдэгдэл',
   ]);
@@ -446,6 +453,7 @@ String _warehouseCsv(List<_StockLine> lines, String location) {
       l.place,
       l.shelf,
       l.lot,
+      l.invoice,
       l.expiry,
       _stockText(l.qty),
     ]);
@@ -528,7 +536,7 @@ class _StockDashboardState extends State<_StockDashboard> {
     try {
       final csv = _warehouseCsv(visible, widget.location);
       await FilePicker.platform.saveFile(
-        fileName: 'oyudent-stock-${_opsDate(DateTime.now())}.csv',
+        fileName: _branchCsvName('stock', widget.location),
         bytes: Uint8List.fromList(utf8.encode(csv)),
       );
     } catch (e) {
@@ -717,6 +725,7 @@ class _StockDashboardState extends State<_StockDashboard> {
       'Салбар': widget.location,
       'Байршил': line.address,
       'Лот': line.lot,
+      'Нэхэмжлэх №': line.invoice,
       'Дуусах огноо': line.expiry,
       'Үлдэгдэл': _stockText(line.qty),
     };
@@ -767,12 +776,7 @@ class _StockDashboardState extends State<_StockDashboard> {
               .isNotEmpty)
             TextButton.icon(
               icon: const Icon(Icons.receipt_long_outlined),
-              label: Text(
-                _joinFields([
-                  'Нэхэмжлэх',
-                  line.product.apiStock?['invoice_number'],
-                ]),
-              ),
+              label: const Text('Нэхэмжлэх харах'),
               onPressed: () {
                 Navigator.pop(ctx);
                 widget.openInvoice(line.product.apiStock!);
@@ -818,8 +822,8 @@ class _StockDashboardState extends State<_StockDashboard> {
           horizontal: 12,
         ),
         hintText: compact
-            ? 'Нэр, SKU, баркод, лот'
-            : 'Нэр, SKU, баркод, лот, байршлаар хайх',
+            ? 'Нэр, лот, нэхэмжлэх №'
+            : 'Нэр, SKU, баркод, лот, нэхэмжлэхийн дугаар, байршил',
         hintStyle: const TextStyle(fontSize: 14, color: Color(0xff718094)),
         fillColor: const Color(0xfff9fafc),
         filled: true,
@@ -1098,6 +1102,13 @@ class _StockDashboardState extends State<_StockDashboard> {
             color: _navy,
           ),
         ),
+        if (l.invoice.isNotEmpty)
+          Text(
+            'Нэхэмжлэх № ${l.invoice}',
+            style: const TextStyle(color: _accent, fontSize: 12),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
         if (l.product.reference.isNotEmpty || l.variant.isNotEmpty) ...[
           const SizedBox(height: 3),
           Text(

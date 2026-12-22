@@ -2,7 +2,8 @@ part of '../main.dart';
 
 class ProductsPage extends StatefulWidget {
   final List<_ProductGroup> groups;
-  final String warehouse;
+  final String warehouse, branch;
+  final List<_Row> branches;
   final String apiToken;
   final Future<void> Function() onReload;
   final num Function(Product) stockFor;
@@ -10,6 +11,8 @@ class ProductsPage extends StatefulWidget {
     super.key,
     required this.groups,
     required this.warehouse,
+    required this.branch,
+    required this.branches,
     required this.stockFor,
     required this.apiToken,
     required this.onReload,
@@ -49,6 +52,8 @@ class _ProductsPageState extends State<ProductsPage> {
                         final created = await showDialog<bool>(
                           context: context,
                           builder: (_) => _ProductCreateDialog(
+                            branch: widget.branch,
+                            branches: widget.branches,
                             apiToken: widget.apiToken,
                             boxProducts: widget.groups.expand((g) => g.lines),
                           ),
@@ -187,6 +192,8 @@ class _ProductsPageState extends State<ProductsPage> {
                                   if (await showDialog<bool>(
                                         context: context,
                                         builder: (_) => _ProductCreateDialog(
+                                          branch: widget.branch,
+                                          branches: widget.branches,
                                           apiToken: widget.apiToken,
                                           editId: id.toString(),
                                         ),
@@ -223,6 +230,8 @@ class _ProductsPageState extends State<ProductsPage> {
 
 class _ProductCreateDialog extends StatefulWidget {
   final String apiToken;
+  final String branch;
+  final List<_Row> branches;
   final String? editId;
   final String? seedName, seedReference;
   final Iterable<Product>? boxProducts;
@@ -231,6 +240,8 @@ class _ProductCreateDialog extends StatefulWidget {
   final ValueChanged<String>? onCreated;
   const _ProductCreateDialog({
     required this.apiToken,
+    required this.branch,
+    required this.branches,
     this.editId,
     this.seedName,
     this.seedReference,
@@ -303,6 +314,14 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
     }
   }
 
+  String get branchQuery =>
+      'branch_id=${Uri.encodeQueryComponent(widget.branch)}';
+  bool allowed(Map row) => _matchesBranch(
+    row,
+    widget.branch,
+    refs: widget.branches,
+    allowUnscoped: true,
+  );
   Future<void> _loadReferences() async {
     try {
       final values = await Future.wait([
@@ -314,11 +333,13 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
       ]);
       if (widget.editId != null) {
         final response = await api.get(
-          '/product/${Uri.encodeComponent(widget.editId!)}',
+          '/product/${Uri.encodeComponent(widget.editId!)}?$branchQuery',
         );
         if (!mounted) return;
         final data = Map<String, dynamic>.from(response['data'] as Map);
-        if (data['id']?.toString() != widget.editId)
+        if (data['id']?.toString() != widget.editId ||
+            !allowed(data) ||
+            !_asMapList(data['variants']).every(allowed))
           throw StateError('Барааг таньж чадсангүй.');
         name.text = data['name'] ?? '';
         mongolianName.text = data['mnName'] ?? '';
@@ -397,8 +418,13 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
       catalogError = null;
     });
     try {
-      final catalog = _asMapList(await api.get('/product/list?no_paginate=1'));
-      final entries = catalog.where((p) => _existingId(p).isNotEmpty).toList();
+      final catalog = _asMapList(
+        await api.get('/product/list?no_paginate=1&$branchQuery'),
+      );
+      final entries = catalog
+          .where(allowed)
+          .where((p) => _existingId(p).isNotEmpty)
+          .toList();
       if (!mounted) return;
       setState(() {
         products = entries;
@@ -408,11 +434,11 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
       // Some list responses keep SKU and barcode only in the variant catalog.
       try {
         final variants = receivingVariants(
-          await api.get('/product/variant/list?no_paginate=1'),
+          await api.get('/product/variant/list?no_paginate=1&$branchQuery'),
         );
         if (!mounted) return;
         final terms = <String, List<String>>{};
-        for (final variant in variants) {
+        for (final variant in variants.where(allowed)) {
           final id = variant['product_id'].toString();
           if (searchIndex.containsKey(id))
             (terms[id] ??= []).add(
@@ -672,10 +698,13 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
     if (productId == null) return;
     try {
       final response = await api.get(
-        '/product/${Uri.encodeComponent(productId)}',
+        '/product/${Uri.encodeComponent(productId)}?$branchQuery',
       );
       final data = response['data'];
-      if (data is Map && mounted && selectedExistingProductId == productId) {
+      if (data is Map &&
+          allowed(data) &&
+          mounted &&
+          selectedExistingProductId == productId) {
         setState(() {
           categoryCode = (data['categoryCode'] ?? data['category_code'])
               ?.toString();
@@ -746,6 +775,7 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
     try {
       if (widget.requestId != null) {
         await api.boxRequests(
+          branch: widget.branch,
           id: widget.requestId,
           payload: {'action': 'claim'},
         );
@@ -822,6 +852,7 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
       if (widget.requestId != null) {
         try {
           await api.boxRequests(
+            branch: widget.branch,
             id: widget.requestId,
             payload: {'action': 'complete'},
           );

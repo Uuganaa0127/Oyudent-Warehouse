@@ -97,15 +97,26 @@ void main() {
               {'id': 'A', 'name': 'Main shelf', 'branch_id': 'A'},
               {'id': 'C', 'branch_id': 'B', 'name': 'Empty shelf'},
               {'id': 'D', 'branch_id': 'X', 'name': 'Elsewhere'},
+              {'id': 'A', 'branchId': 'X', 'name': 'Elsewhere'},
             ];
           if (path.endsWith('/order/internal-transfer/list'))
             data = [
               {
+                'order_id': 'transfer-1',
+                'from_branch_id': 'A',
+                'to_branch_id': 'B',
+              },
+              {
+                'order_id': 'transfer-1',
                 'invoice_number': 'IN-1',
                 'from_branch_id': 'A',
                 'to_branch_id': 'B',
               },
-              {'invoice_number': 'IN-2', 'direction_label': 'Сэнтех → Оюудент'},
+              {
+                'invoice_number': '',
+                'order': {'invoiceNumber': 'IN-2'},
+                'direction_label': 'Сэнтех → Оюудент',
+              },
               {
                 'invoice_number': 'IN-3',
                 'from_branch_id': 'X',

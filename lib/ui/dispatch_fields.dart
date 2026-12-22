@@ -20,7 +20,18 @@ String? _normalizedExpiry(String value) {
 }
 
 String _lotExpiry(Map? stock) {
-  final raw = (stock?['expiration_date'] ?? '').toString().trim();
+  final raw =
+      [
+            stock?['expiration_date'],
+            stock?['expirationDate'],
+            stock?['expiry_date'],
+            stock?['expiryDate'],
+          ]
+          .whereType<Object>()
+          .map((v) => v.toString().trim())
+          .where((s) => s.isNotEmpty)
+          .firstOrNull ??
+      '';
   final date = raw.split(RegExp('[T ]')).first;
   if (date.startsWith('0001-') || date.startsWith('0000-')) return '';
   return _normalizedExpiry(date) ?? raw;

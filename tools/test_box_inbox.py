@@ -58,6 +58,17 @@ class BoxInboxTest(unittest.TestCase):
         self.request(item=item,payload={"action":"complete"})
         self.assertEqual(self.request()["requests"],[])
 
+    def test_selected_branch_for_multi_branch_admin(self):
+        a = self.request("2",payload=self.data)["id"]
+        b = self.request("2",branch="B",payload={**self.data,"branch":"B"})["id"]
+        def read(query):
+            return inbox.handle(self.path, {"id":"1"}, "1", {"A","B"}, "GET", query, None)
+        rows = read({"branch_id":["B"]})["requests"]
+        self.assertEqual([row["id"] for row in rows], [b])
+        for query in ({"branch_id":["A","B"]}, {"branch_id":["C"]}, {"branch_id":["B"],"id":[str(a)]}):
+            with self.assertRaises(PermissionError):
+                read(query)
+
     def test_no_key_and_retry(self):
         inbox.KEY=""
         job=self.request("2",payload=self.data)

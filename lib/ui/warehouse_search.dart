@@ -5,8 +5,12 @@ class _WarehouseSearch extends StatefulWidget {
   final List<Map<String, dynamic>>? cachedStocks, knownProducts;
   final ValueChanged<List<Map<String, dynamic>>>? onLoaded;
   final bool selectable;
+  final String? branch;
+  final List<_Row> branches;
   const _WarehouseSearch(
     this.token, {
+    required this.branch,
+    required this.branches,
     this.query = '',
     this.maker = '',
     this.selectable = false,
@@ -20,7 +24,6 @@ class _WarehouseSearch extends StatefulWidget {
 
 class _WarehouseSearchState extends State<_WarehouseSearch> {
   late String query = widget.query, maker = widget.maker;
-  String scope = 'Хоёулаа';
   bool loading = true;
   String? error;
   List<Product> stocks = [];
@@ -34,7 +37,13 @@ class _WarehouseSearchState extends State<_WarehouseSearch> {
   void initState() {
     super.initState();
     if (widget.cachedStocks != null) {
-      stocks = widget.cachedStocks!.map(Product.fromApi).toList();
+      stocks = widget.cachedStocks!
+          .where(
+            (r) =>
+                _matchesBranch(r, widget.branch ?? '', refs: widget.branches),
+          )
+          .map(Product.fromApi)
+          .toList();
       loading = false;
     } else {
       load();
@@ -48,32 +57,38 @@ class _WarehouseSearchState extends State<_WarehouseSearch> {
     });
     try {
       final api = OyudentApi(widget.token);
-      final refs = await Future.wait([
-        api.get('/branch/ref'),
-        if (widget.knownProducts == null)
-          api.get('/product/list?no_paginate=1'),
-      ]);
-      final catalog = {
-        for (final p in widget.knownProducts ?? _asMapList(refs[1]))
-          p['id'].toString(): p,
-      };
-      final groups = await Future.wait([
-        for (final b in _branchRefs(refs.first))
-          if (_siteName(b) != null)
-            _incomingStocks(api, b['id'].toString()).then(
-              (data) => [
-                for (final r in data)
-                  if ((num.tryParse('${r['quantity']}') ?? 0) > 0)
-                    <String, dynamic>{
-                      ...?catalog[r['product_id']?.toString()],
-                      ...r,
-                      'scope': _siteName(b),
-                    },
-              ],
+      final branch = widget.branch;
+      if (branch == null || branch.isEmpty)
+        throw const FormatException('Салбар сонгоно уу.');
+      final products =
+          widget.knownProducts ??
+          _asMapList(
+            await api.get(
+              '/product/list?no_paginate=1&branch_id=${Uri.encodeQueryComponent(branch)}',
             ),
-      ]);
+          );
+      final catalog = {
+        for (final p in products)
+          if (_matchesBranch(
+            p,
+            branch,
+            refs: widget.branches,
+            allowUnscoped: true,
+          ))
+            p['id'].toString(): _catalogMetadata(p, branch, widget.branches),
+      };
+      final stock = await _incomingStocks(
+        api,
+        branch,
+        refs: widget.branches,
+        includeNumbers: true,
+      );
       if (mounted) {
-        final rows = groups.expand((g) => g).toList();
+        final rows = [
+          for (final r in stock)
+            if ((_amount(r['quantity']) ?? 0) > 0)
+              <String, dynamic>{...?catalog[r['product_id']?.toString()], ...r},
+        ];
         setState(() => stocks = rows.map(Product.fromApi).toList());
         widget.onLoaded?.call(rows);
       }
@@ -93,7 +108,6 @@ class _WarehouseSearchState extends State<_WarehouseSearch> {
     final matches = <({int score, Product product})>[];
     for (final product in stocks) {
       final row = product.apiStock!;
-      if (scope != 'Хоёулаа' && scope != row['scope']) continue;
       final brand = norm(row['supplier_name']).trim();
       final preferred =
           brand.isNotEmpty &&
@@ -113,6 +127,7 @@ class _WarehouseSearchState extends State<_WarehouseSearch> {
           row['batch_number'],
           row['lot_no'],
           row['barcode'],
+          _invoiceNumber(row),
           row['warehouse_name'],
           row['shelf_label'],
           brand,
@@ -155,17 +170,6 @@ class _WarehouseSearchState extends State<_WarehouseSearch> {
                     onPressed: () => Navigator.pop(context),
                     icon: const Icon(Icons.close),
                   ),
-                ],
-              ),
-              Wrap(
-                spacing: 8,
-                children: [
-                  for (final s in ['Хоёулаа', 'Centech', 'Oyudent'])
-                    ChoiceChip(
-                      label: Text(s),
-                      selected: scope == s,
-                      onSelected: (_) => setState(() => scope = s),
-                    ),
                 ],
               ),
               TextFormField(

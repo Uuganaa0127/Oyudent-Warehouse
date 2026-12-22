@@ -64,49 +64,62 @@ class _WarehouseHomeState extends State<WarehouseHome> {
       issue = null;
       branch = selected ?? branch;
       groups = [];
+      stockRows = [];
+      catalog = [];
     });
     try {
-      final data = await Future.wait([
-        api.get('/branch/ref'),
+      final locations = _branchRefs(await api.get('/branch/ref'));
+      if (!mounted || version != revision) return;
+      branches = locations;
+      if (branch != null &&
+          !locations.any((b) => b['id'].toString() == branch)) {
+        branch = null;
+        throw const FormatException(
+          'Салбарын эрх өөрчлөгдсөн байна. Салбар сонгоно уу.',
+        );
+      }
+      final id = branch ?? locations.firstOrNull?['id']?.toString();
+      branch = id;
+      if (id == null) {
+        setState(() => busy = false);
+        return;
+      }
+      final (catalogResult, stock) = await (
         api
-            .get('/product/list?no_paginate=1&sort=-created_at,-id')
+            .get(
+              '/product/list?no_paginate=1&sort=-created_at,-id&branch_id=${Uri.encodeQueryComponent(id)}',
+            )
             .catchError(
               (_) => <String, dynamic>{'data': [], 'unavailable': true},
             ),
-      ]);
+        _incomingStocks(api, id, refs: locations, includeNumbers: true),
+      ).wait;
       if (!mounted || version != revision) return;
-      final locations = _branchRefs(data.first);
-      final products = _asMapList(data.last);
-      final id = locations.any((b) => b['id'].toString() == branch)
-          ? branch
-          : locations.isEmpty
-          ? null
-          : locations.first['id'].toString();
-      // Locations have their own API and can load even if the stock feed fails.
-      branches = locations;
-      branch = id;
-      final stock = id == null
-          ? <Map<String, dynamic>>[]
-          : await _incomingStocks(api, id);
-      if (!mounted || version != revision) return;
+      final products = _asMapList(catalogResult)
+          .where(
+            (p) => _matchesBranch(p, id, refs: locations, allowUnscoped: true),
+          )
+          .map((p) => _catalogMetadata(p, id, locations))
+          .toList();
       setState(() {
-        branches = locations;
-        branch = id;
         refreshAfterShelves = false;
         catalog = products;
         stockRows = stock;
         groups = _ProductGroup.byProduct(_mergeWarehouseStock(products, stock));
         busy = false;
       });
-      if (data.last['unavailable'] == true && mounted)
+      if (catalogResult['unavailable'] == true && mounted)
         _notice(
           context,
           'Каталог ачаалагдсангүй. Зөвхөн үлдэгдэлтэй барааг харуулж байна.',
         );
     } catch (e) {
+      final failure = e is ParallelWaitError
+          ? e.errors.toString()
+          : e.toString();
       if (mounted && version == revision)
         setState(() {
-          issue = e.toString();
+          issue = failure;
           busy = false;
         });
     }
@@ -143,14 +156,19 @@ class _WarehouseHomeState extends State<WarehouseHome> {
         key: ValueKey(branch),
         api: api,
         branch: branch!,
+        branches: branches,
         embedded: true,
         onChanged: () => refreshAfterShelves = true,
         onInvoice: () async {
           final saved = await Navigator.push<_IncomingReceipt>(
             context,
             MaterialPageRoute(
-              builder: (_) =>
-                  _PiReview(token: widget.token, branch: branch, reload: load),
+              builder: (_) => _PiReview(
+                token: widget.token,
+                branch: branch,
+                branches: branches,
+                reload: load,
+              ),
             ),
           );
           if (saved != null && mounted) await load();
@@ -185,9 +203,9 @@ class _WarehouseHomeState extends State<WarehouseHome> {
             MaterialPageRoute(
               builder: (_) => _InvoiceProducts(
                 incoming: true,
-                title: (row['invoice_number'] ?? id).toString(),
+                title: _invoiceTitle(row),
                 info: 'Орлогын баримт',
-                load: () => _invoiceLines(api, selected, id),
+                load: () => _invoiceLines(api, selected, id, refs: branches),
               ),
             ),
           );
@@ -196,6 +214,7 @@ class _WarehouseHomeState extends State<WarehouseHome> {
           key: ValueKey((branch, stockRows)),
           api: api,
           branch: branch!,
+          refs: branches,
           rows: stockRows,
           onInvoices: () => setState(() => tab = 1),
         ),
@@ -222,6 +241,9 @@ class _WarehouseHomeState extends State<WarehouseHome> {
         },
       );
     return ProductsPage(
+      key: ValueKey(branch),
+      branch: branch!,
+      branches: branches,
       groups: groups,
       warehouse: branchName(
         branches.firstWhere((b) => b['id'].toString() == branch),
@@ -251,11 +273,24 @@ class _WarehouseHomeState extends State<WarehouseHome> {
       entries: [for (final i in order) (title: labels[i], icon: icons[i])],
       onSelect: (index) {
         if (order[index] == 7) {
+          if (branch == null ||
+              busy ||
+              !branches.any((b) => b['id'].toString() == branch)) {
+            _notice(context, 'Салбар сонгоно уу.');
+            return;
+          }
+          final selected = branch!;
+          final name = branchName(
+            branches.firstWhere((b) => b['id'].toString() == selected),
+          );
           Navigator.push<void>(
             context,
             MaterialPageRoute(
               builder: (_) => _CountReview(
                 api: api,
+                branch: selected,
+                branchName: name,
+                refs: branches,
                 canDecide: widget.countAccess == CountAccess.decide,
                 onChanged: () {
                   if (mounted) load();
@@ -299,8 +334,10 @@ class _WarehouseHomeState extends State<WarehouseHome> {
             )
           : null,
       actions: [
-        if (OyudentApi.inboxEnabled)
+        if (OyudentApi.inboxEnabled && !busy && branch != null)
           _InboxBell(
+            key: ValueKey(('requests', branch)),
+            branch: branch!,
             api: api,
             branches: branches,
             products: groups.expand((g) => g.lines),
@@ -328,7 +365,10 @@ class _WarehouseHomeState extends State<WarehouseHome> {
                 onChanged: busy
                     ? null
                     : (v) {
-                        if (v != null && v != branch) load(selected: v);
+                        if (v != null && v != branch) {
+                          ScaffoldMessenger.of(context).clearSnackBars();
+                          load(selected: v);
+                        }
                       },
               ),
             ),

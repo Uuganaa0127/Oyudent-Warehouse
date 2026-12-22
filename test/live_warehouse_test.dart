@@ -105,6 +105,10 @@ void main() {
           await tap('Centech');
           expect(find.text('₮8,000'), findsOneWidget);
           expect(find.text('₮2,400'), findsNothing);
+          await tap('Available');
+          expect(find.textContaining('INV-2'), findsWidgets);
+          expect(find.textContaining('INV-X'), findsNothing);
+          await tap('Хаах');
           await tap('Нэхэмжлэх');
           expect(find.text('INV-X'), findsNothing);
           await tap('INV-2');
@@ -243,10 +247,11 @@ void main() {
                 },
             ];
           if (path.endsWith('/in-invoice/list')) {
-            expect(params['branch_id'], 'B');
+            expect(params['branch_id'], anyOf('A', 'B'));
             data = [
               {'id': 'inv2', 'invoice_number': 'INV-2', 'branch_id': 'B'},
-              {'id': 'inv1', 'invoice_number': 'INV-X', 'branch_id': 'A'},
+              {'id': 'inv2', 'invoice_number': 'INV-X', 'branch_id': 'A'},
+              {'id': 'rec3', 'invoice_number': 'INV-3', 'branch_id': 'A'},
             ];
           }
           if (path.endsWith('/order/list'))

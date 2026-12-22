@@ -19,7 +19,7 @@ class IncomingInvoicesPage extends StatefulWidget {
 }
 
 class _IncomingInvoicesPageState extends State<IncomingInvoicesPage> {
-  late final OyudentApi api = OyudentApi(widget.apiToken);
+  OyudentApi get api => OyudentApi(widget.apiToken);
   List<Map<String, dynamic>> invoices = [];
   bool loading = true;
   String? error;
@@ -27,6 +27,20 @@ class _IncomingInvoicesPageState extends State<IncomingInvoicesPage> {
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void didUpdateWidget(IncomingInvoicesPage old) {
+    super.didUpdateWidget(old);
+    if (old.initialBranchId != widget.initialBranchId ||
+        old.apiToken != widget.apiToken) {
+      checkRevision++;
+      feedback = null;
+      lastReceipt = null;
+      checking = false;
+      invoices = [];
+      _load();
+    }
   }
 
   bool outgoing = false;
@@ -40,17 +54,14 @@ class _IncomingInvoicesPageState extends State<IncomingInvoicesPage> {
       error = null;
     });
     try {
-      final route = outgoing ? '/order/list' : '/in-invoice/list';
-      final body = await api.get(
-        '$route?no_paginate=1&sort=-created_at,-id${branch == null ? '' : '&branch_id=${Uri.encodeQueryComponent(branch)}'}',
+      if (branch == null) throw const FormatException('Салбар сонгоно уу.');
+      final result = await _branchDocuments(
+        api,
+        branch,
+        widget.branches,
+        outgoing: outgoing,
       );
-      if (mounted && listRevision == version)
-        setState(
-          () =>
-              invoices = _asMapList(body)
-                  .where((r) => branch == null || _atBranch(r, branch))
-                  .toList(),
-        );
+      if (mounted && listRevision == version) setState(() => invoices = result);
     } catch (e) {
       if (mounted && listRevision == version) setState(() => error = '$e');
     } finally {
@@ -79,7 +90,13 @@ class _IncomingInvoicesPageState extends State<IncomingInvoicesPage> {
             invoice['company_name'],
           ]),
           incoming: !sale,
-          load: () => _invoiceLines(api, branch, id, outgoing: sale),
+          load: () => _invoiceLines(
+            api,
+            branch,
+            id,
+            outgoing: sale,
+            refs: widget.branches,
+          ),
         ),
       ),
     );
@@ -104,7 +121,12 @@ class _IncomingInvoicesPageState extends State<IncomingInvoicesPage> {
       feedback = '$prefix. Үлдэгдэл шалгаж байна…';
     });
     try {
-      final stocks = await _incomingStocks(api, receipt.branch);
+      final stocks = await _incomingStocks(
+        api,
+        receipt.branch,
+        refs: widget.branches,
+        includeNumbers: true,
+      );
       if (!mounted || revision != checkRevision) return;
       final report = receipt.check(stocks);
       final shown = widget.onStock(receipt.branch, stocks);
@@ -150,19 +172,19 @@ class _IncomingInvoicesPageState extends State<IncomingInvoicesPage> {
         api,
         (widget.initialBranchId ?? invoice['branch_id']).toString(),
         id,
+        refs: widget.branches,
       );
       if (!mounted || revision != checkRevision) return;
       if (details.isEmpty) throw Exception('Баримтын барааны мөр олдсонгүй.');
       await _check(
         _IncomingReceipt(
           id: id,
-          branch: (invoice['branch_id'] ?? details.first['branch_id'])
-              .toString(),
+          branch: widget.initialBranchId!,
           location: [
             invoice['branch_name'],
             ...details.map((r) => r['warehouse_name']).toSet(),
           ].whereType<String>().join(' · '),
-          reference: (invoice['invoice_number'] ?? '').toString(),
+          reference: _invoiceNumber(invoice),
           historical: true,
           expected: _availableByLocation(
             details.map(
@@ -197,13 +219,14 @@ class _IncomingInvoicesPageState extends State<IncomingInvoicesPage> {
         )
         .toList();
     final addReceipt = FilledButton.icon(
-      onPressed: widget.apiToken.isEmpty
+      onPressed: widget.apiToken.isEmpty || widget.initialBranchId == null
           ? null
           : () async {
               final saved = await showDialog<_IncomingReceipt>(
                 barrierDismissible: false,
                 context: context,
                 builder: (_) => _IncomingInvoiceDialog(
+                  branches: widget.branches,
                   apiToken: widget.apiToken,
                   initialBranchId: widget.initialBranchId,
                   onProductSaved: widget.onReload,
@@ -225,25 +248,32 @@ class _IncomingInvoicesPageState extends State<IncomingInvoicesPage> {
               children: [
                 addReceipt,
                 IconButton(
-                  tooltip: 'Хоёр агуулахаас хайх',
+                  tooltip: 'Салбарын үлдэгдэл хайх',
                   icon: const Icon(Icons.warehouse_outlined),
-                  onPressed: widget.apiToken.isEmpty
+                  onPressed:
+                      widget.apiToken.isEmpty || widget.initialBranchId == null
                       ? null
                       : () => showDialog(
                           context: context,
-                          builder: (_) => _WarehouseSearch(widget.apiToken),
+                          builder: (_) => _WarehouseSearch(
+                            widget.apiToken,
+                            branch: widget.initialBranchId,
+                            branches: widget.branches,
+                          ),
                         ),
                 ),
                 OutlinedButton.icon(
                   icon: const Icon(Icons.document_scanner_outlined),
                   label: const Text('AI нэхэмжлэх таних'),
-                  onPressed: widget.apiToken.isEmpty
+                  onPressed:
+                      widget.apiToken.isEmpty || widget.initialBranchId == null
                       ? null
                       : () async {
                           final saved = await Navigator.push<_IncomingReceipt>(
                             context,
                             MaterialPageRoute(
                               builder: (_) => _PiReview(
+                                branches: widget.branches,
                                 token: widget.apiToken,
                                 branch: widget.initialBranchId,
                                 reload: widget.onReload,
@@ -436,6 +466,8 @@ class _IncomingInvoicesPageState extends State<IncomingInvoicesPage> {
                                                     context: context,
                                                     builder: (_) =>
                                                         _IncomingInvoiceDialog(
+                                                          branches:
+                                                              widget.branches,
                                                           invoice: invoice,
                                                           apiToken:
                                                               widget.apiToken,
@@ -502,11 +534,13 @@ class _IncomingLine {
 class _IncomingInvoiceDialog extends StatefulWidget {
   final String apiToken;
   final String? initialBranchId;
+  final List<_Row> branches;
   final Map<String, dynamic>? invoice, pi;
   final Future<void> Function() onProductSaved;
   const _IncomingInvoiceDialog({
     required this.apiToken,
     required this.initialBranchId,
+    this.branches = const [],
     this.invoice,
     this.pi,
     required this.onProductSaved,
@@ -518,18 +552,29 @@ class _IncomingInvoiceDialog extends StatefulWidget {
 class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
   late final OyudentApi api = OyudentApi(widget.apiToken);
   final invoiceNumber = TextEditingController();
+  static const numberPrompt = 'Нэхэмжлэхийн дугаар оруулна уу.';
+  bool numberRequired = true;
   DateTime invoiceDate = DateTime.now();
   final shipmentTerms = _ShipmentTerms();
   bool detailsReady = false;
-  String? branchId;
-  List<Map<String, dynamic>> branches = [], warehouses = [], products = [];
+  String get branchId => widget.initialBranchId?.trim() ?? '';
+  String get branchQuery => 'branch_id=${Uri.encodeQueryComponent(branchId)}';
+  List<_Row> branches = [], products = [];
+  late _ShelfData shelfData;
+  List<_Row> get warehouses => shelfData.warehouses;
+  bool _allowed(_Row row) =>
+      _matchesBranch(row, branchId, refs: branches, allowUnscoped: true);
+  Future<List<_Row>> _variants(String id) async => (await loadReceivingVariants(
+    api,
+    id,
+    branch: branchId,
+  )).where(_allowed).toList();
   final lines = <_IncomingLine>[_IncomingLine()];
   bool loading = true, saving = false;
   String? error;
   @override
   void initState() {
     super.initState();
-    branchId = widget.initialBranchId;
     _loadRefs();
   }
 
@@ -542,7 +587,7 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
 
   Map<String, String> productSearchIndex = {};
   void _setProducts(List<Map<String, dynamic>> rows) {
-    products = rows.where((p) => _id(p).isNotEmpty).toList();
+    products = rows.where((p) => _id(p).isNotEmpty && _allowed(p)).toList();
     productSearchIndex = {
       for (final p in products) _id(p): _receivingSearchText(p),
     };
@@ -550,32 +595,35 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
 
   Future<Map<String, dynamic>> _productCatalog() async {
     try {
-      final body = await api.get('/product/list?no_paginate=1');
+      final body = await api.get('/product/list?no_paginate=1&$branchQuery');
       if (_asMapList(body).isNotEmpty) return body;
     } on Exception {
       // The lightweight catalog is also available to receiving staff.
     }
-    return api.get('/product/ref');
+    return api.get('/product/ref?$branchQuery');
   }
 
   Future<void> _loadRefs() async {
     try {
-      final values = await Future.wait([
+      if (branchId.isEmpty) throw const FormatException('Салбар сонгоно уу.');
+      branches = widget.branches.isNotEmpty
+          ? widget.branches
+          : _branchRefs(await api.get('/branch/list?no_paginate=1'));
+      if (!mounted) return;
+      if (!branches.any((b) => _id(b) == branchId)) {
+        throw const FormatException('Сонгосон салбарыг шалгана уу.');
+      }
+      final values = await Future.wait<Object>([
         widget.pi?['review_products'] != null
             ? Future.value(<String, dynamic>{
                 'data': widget.pi!['review_products'],
               })
             : _productCatalog(),
-        api.get('/branch/list?no_paginate=1'),
-        api.get('/warehouse/ref/list'),
+        _loadShelfData(api, branchId, branches),
       ]);
       if (!mounted) return;
       _setProducts(_asMapList(values[0]));
-      branches = _asMapList(values[1]);
-      warehouses = _asMapList(values[2]['data']);
-      branchId ??= branches.isNotEmpty
-          ? (branches.first['id'] ?? branches.first['code'])?.toString()
-          : null;
+      shelfData = values[1] as _ShelfData;
       final pi = widget.pi;
       if (pi != null) {
         shipmentTerms.currency = (pi['currency'] ?? 'нийлүүлэгчийн валют')
@@ -587,16 +635,18 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
           shipmentTerms.freightBasis = terms.freightBasis;
           shipmentTerms.vat = terms.vat;
         }
-        invoiceNumber.text = (pi['invoice_number'] ?? '').toString();
+        invoiceNumber.text = _invoiceNumber(pi);
         invoiceDate =
             DateTime.tryParse(pi['invoice_date'].toString()) ?? invoiceDate;
         final refs = <String, List<Map<String, dynamic>>>{};
-        for (final v in receivingVariants(pi['review_variants'])) {
+        for (final v in receivingVariants(
+          pi['review_variants'],
+        ).where(_allowed)) {
           refs.putIfAbsent(v['product_id'].toString(), () => []).add(v);
         }
         for (final r in _asMapList(pi['items'])) {
           final id = r['product_id'] as String;
-          refs[id] ??= await loadReceivingVariants(api, id);
+          refs[id] ??= await _variants(id);
           if (!mounted) return;
           final line = _IncomingLine()
             ..productId = id
@@ -649,20 +699,31 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
       }
       final invoice = widget.invoice;
       if (invoice != null) {
-        final details = _asMapList(
-          await api.get(
-            '/in-invoice/stock-detail/list?no_paginate=1&in_invoice_id=${Uri.encodeQueryComponent(invoice['id'].toString())}',
-          ),
+        if (!_matchesBranch(invoice, branchId, refs: branches)) {
+          throw const FormatException('Баримтын салбар зөрүүтэй байна.');
+        }
+        final details = await _invoiceLines(
+          api,
+          branchId,
+          invoice['id'].toString(),
+          refs: branches,
         );
         if (!mounted) return;
-        final first = details.firstOrNull;
-        branchId = (first?['branch_id'] ?? invoice['branch_id'])?.toString();
-        invoiceNumber.text = (invoice['invoice_number'] ?? '').toString();
+        if (details.isEmpty) {
+          throw const FormatException('Энэ салбарын баримтын мөр олдсонгүй.');
+        }
+        final first = details.first;
+        invoiceNumber.text = _receiptText([
+          _invoiceNumber(invoice),
+          ...details.map(_invoiceNumber),
+        ]);
+        // Legacy receipts may predate mandatory invoice numbers.
+        numberRequired = invoiceNumber.text.isNotEmpty;
         invoiceDate = DateTime.parse(
           (invoice['in_invoice_date'] ??
                   invoice['invoice_date'] ??
-                  first?['in_invoice_date'] ??
-                  first?['invoice_date'])
+                  first['in_invoice_date'] ??
+                  first['invoice_date'])
               .toString(),
         );
         final refs = <String, List<Map<String, dynamic>>>{};
@@ -670,7 +731,7 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
           final originalQuantity = receiptOriginalQuantity(row);
           if (originalQuantity == 0) continue;
           final id = row['product_id'].toString();
-          refs[id] ??= await loadReceivingVariants(api, id);
+          refs[id] ??= await _variants(id);
           if (!mounted) return;
           final line = _IncomingLine()
             ..productId = id
@@ -678,7 +739,7 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
                 ?.toString()
             ..variants = refs[id]!
             ..warehouseId = row['warehouse_id']?.toString();
-          line.stockId = row['id']?.toString();
+          line.stockId = (row['stock_id'] ?? row['id'])?.toString();
           line.originalProductId = line.productId;
           line.originalVariantId = line.variantId;
           line.originalWarehouseId = line.warehouseId;
@@ -692,7 +753,9 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
           line.expirationDate = date != null && date.year > 1 ? date : null;
           lines.add(line);
         }
-        if (details.isNotEmpty) lines.removeAt(0).dispose();
+        lines.removeAt(0).dispose();
+        if (lines.isEmpty)
+          throw const FormatException('Засах барааны мөр алга.');
       }
       detailsReady = true;
       setState(() => loading = false);
@@ -700,7 +763,9 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
       if (mounted) {
         setState(() {
           loading = false;
-          error = '$e';
+          error = e is FormatException
+              ? e.message
+              : 'Орлогын мэдээлэл ачаалж чадсангүй. ${e.toString().replaceFirst('Exception: ', '')}';
         });
       }
     }
@@ -722,8 +787,8 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
     setState(() => picking = true);
     try {
       variantIndex ??= receivingVariants(
-        await api.get('/product/variant/list?no_paginate=1'),
-      );
+        await api.get('/product/variant/list?no_paginate=1&$branchQuery'),
+      ).where(_allowed).toList();
       if (!mounted) return;
       final chosen = await showDialog<List<_ReceiveChoice>>(
         context: context,
@@ -781,7 +846,7 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
       line.variantFailed = false;
     });
     try {
-      final options = await loadReceivingVariants(api, productId);
+      final options = await _variants(productId);
       if (!current()) return;
       setState(() {
         final previous = line.variantId;
@@ -805,8 +870,12 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
   Future<void> _editProduct(String id) async {
     final saved = await showDialog<bool>(
       context: context,
-      builder: (_) =>
-          _ProductCreateDialog(apiToken: widget.apiToken, editId: id),
+      builder: (_) => _ProductCreateDialog(
+        branch: branchId,
+        branches: branches,
+        apiToken: widget.apiToken,
+        editId: id,
+      ),
     );
     if (saved != true || !mounted) return;
     variantIndex = null;
@@ -863,8 +932,8 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
 
   Future<void> _save() async {
     if (saving || !detailsReady) return;
-    if (branchId == null || branchId!.isEmpty) {
-      setState(() => error = 'Салбар сонгоно уу.');
+    if (numberRequired && invoiceNumber.text.trim().isEmpty) {
+      setState(() => error = numberPrompt);
       return;
     }
     if (widget.pi != null &&
@@ -882,7 +951,11 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
             line.variantFailed ||
             !line.variants.any((v) => _id(v) == line.variantId))
           'хувилбар',
-        if ((line.warehouseId ?? '').isEmpty) 'агуулах',
+        if (!warehouses.any((w) => _id(w) == line.warehouseId)) 'агуулах',
+        if (line.matchingStockId == null &&
+            line.shelfId != null &&
+            !_places(line).any((p) => p['id'] == line.shelfId))
+          'тавиурын дугаар',
         if (quantity == null || !quantity.isFinite || quantity <= 0)
           'эерэг тоо хэмжээ',
       ];
@@ -908,7 +981,7 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
       error = null;
     });
     try {
-      final branch = branchId!;
+      final branch = branchId;
       final expected = _availableByLocation(
         lines.map(
           (l) => <String, dynamic>{
@@ -940,6 +1013,7 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
             await _incomingStocks(
               api,
               branch,
+              refs: branches,
               limit: const Duration(seconds: 8),
             ),
           );
@@ -1071,6 +1145,57 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
     onChanged: affectsTotal ? (_) => setState(() {}) : null,
   );
 
+  Iterable<_Row> _places(_IncomingLine line) =>
+      shelfData.places.where((p) => p['warehouse_id'] == line.warehouseId);
+
+  Widget _shelfField(_IncomingLine line) {
+    const decoration = InputDecoration(
+      labelText: 'Тавиурын дугаар',
+      floatingLabelBehavior: FloatingLabelBehavior.always,
+    );
+    final stock = line.matchingStockId;
+    if (stock != null) {
+      // Existing stock may have been sold or split across multiple shelves.
+      // Show its current assignments without replaying original quantities.
+      final codes = {
+        for (final row in shelfData.rows)
+          if (row['stock_id']?.toString() == stock &&
+              row['warehouse_id'] == line.warehouseId)
+            row['code']?.toString() ?? 'Оноогоогүй',
+      };
+      final label = codes.isEmpty ? '—' : codes.join(', ');
+      return Tooltip(
+        message: '$label · Байршлыг Агуулах цэснээс өөрчилнө.',
+        child: InputDecorator(
+          decoration: decoration.copyWith(
+            suffixIcon: const Icon(Icons.lock_outline, size: 17),
+          ),
+          child: Text(label, overflow: TextOverflow.ellipsis),
+        ),
+      );
+    }
+    final places = _places(line).toList();
+    return _ReferenceDropdown(
+      initialValue: places.isEmpty ? null : line.shelfId ?? '-',
+      decoration: decoration,
+      hint: line.warehouseId == null
+          ? 'Эхлээд агуулах сонгох'
+          : 'Тавиур бүртгэлгүй',
+      items: [
+        if (places.isNotEmpty)
+          const DropdownMenuItem(value: '-', child: Text('Оноогоогүй')),
+        for (final p in places)
+          DropdownMenuItem(
+            value: p['id'] as String,
+            child: Text(p['code'], overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      onChanged: places.isEmpty
+          ? null
+          : (v) => setState(() => line.shelfId = v == '-' ? null : v),
+    );
+  }
+
   Widget _lineCard(int index, _IncomingLine line) => Card(
     key: ObjectKey(line),
     color: panelColor,
@@ -1140,29 +1265,7 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
                   line.shelfId = null;
                 }),
               ),
-              if (line.matchingStockId == null && line.warehouseId != null)
-                _ReferenceDropdown(
-                  initialValue: line.shelfId ?? '-',
-                  decoration: const InputDecoration(labelText: 'Тавиур'),
-                  items: [
-                    const DropdownMenuItem(
-                      value: '-',
-                      child: Text('Оноогоогүй'),
-                    ),
-                    for (final p
-                        in (warehouses
-                                    .where((w) => _id(w) == line.warehouseId)
-                                    .firstOrNull?['locations'] ??
-                                [])
-                            as List)
-                      DropdownMenuItem(
-                        value: p['id'] as String,
-                        child: Text(p['code']),
-                      ),
-                  ],
-                  onChanged: (v) =>
-                      setState(() => line.shelfId = v == '-' ? null : v),
-                ),
+              _shelfField(line),
             ],
           ),
           _ProductFields(
@@ -1204,6 +1307,44 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
         height: 750,
         child: loading
             ? const _BusyBar('Нэхэмжлэх ачаалж байна…')
+            : !detailsReady
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(error ?? 'Орлогын мэдээлэл ачаалж чадсангүй.'),
+                      const SizedBox(height: 16),
+                      Wrap(
+                        children: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(context),
+                            child: const Text('Хаах'),
+                          ),
+                          FilledButton.icon(
+                            onPressed: () {
+                              for (final line in lines) {
+                                line.dispose();
+                              }
+                              lines
+                                ..clear()
+                                ..add(_IncomingLine());
+                              setState(() {
+                                loading = true;
+                                error = null;
+                              });
+                              _loadRefs();
+                            },
+                            icon: const Icon(Icons.refresh),
+                            label: const Text('Дахин оролдох'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              )
             : AbsorbPointer(
                 absorbing: saving,
                 child: Column(
@@ -1239,26 +1380,22 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
                         children: [
                           _ProductFields(
                             children: [
-                              _ReferenceDropdown(
-                                initialValue: branchId,
+                              InputDecorator(
                                 decoration: const InputDecoration(
                                   labelText: 'Салбар',
-                                  floatingLabelBehavior:
-                                      FloatingLabelBehavior.always,
+                                  suffixIcon: Icon(
+                                    Icons.lock_outline,
+                                    size: 17,
+                                  ),
                                 ),
-                                items: [
-                                  for (final b in branches)
-                                    DropdownMenuItem(
-                                      value: _id(b),
-                                      child: Text(
-                                        _label(b),
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
+                                child: Text(
+                                  _label(
+                                    branches.firstWhere(
+                                      (b) => _id(b) == branchId,
                                     ),
-                                ],
-                                onChanged: widget.invoice != null
-                                    ? null
-                                    : (v) => setState(() => branchId = v),
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                               _dateField(
                                 'Баримтын огноо',
@@ -1267,9 +1404,17 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
                               ),
                               TextField(
                                 controller: invoiceNumber,
-                                decoration: const InputDecoration(
+                                onChanged: (value) {
+                                  if (error == numberPrompt &&
+                                      value.trim().isNotEmpty) {
+                                    setState(() => error = null);
+                                  }
+                                },
+                                decoration: InputDecoration(
                                   labelText: 'Нэхэмжлэхийн дугаар',
-                                  hintText: 'Заавал биш',
+                                  hintText: numberRequired
+                                      ? 'Заавал оруулна'
+                                      : null,
                                   floatingLabelBehavior:
                                       FloatingLabelBehavior.always,
                                 ),
@@ -1327,6 +1472,8 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
                                     final created = await showDialog<bool>(
                                       context: context,
                                       builder: (_) => _ProductCreateDialog(
+                                        branch: branchId,
+                                        branches: branches,
                                         apiToken: widget.apiToken,
                                       ),
                                     );

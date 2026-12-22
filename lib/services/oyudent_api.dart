@@ -33,13 +33,19 @@ class OyudentApi {
     defaultValue: warehouseServer,
   );
   Future<Map<String, dynamic>> boxRequests({
+    String? branch,
     int? id,
     Map<String, dynamic>? payload,
   }) async {
     if (!inboxEnabled) throw UnsupportedError('Warehouse inbox required');
     final uri = Uri.base
         .resolve('/warehouse-api/box-requests')
-        .replace(queryParameters: id == null ? null : {'id': id.toString()});
+        .replace(
+          queryParameters: {
+            if (id != null) 'id': id.toString(),
+            if (branch != null) 'branch_id': branch,
+          },
+        );
     final response = await timedHttp(
       'Барааны хүсэлт',
       const Duration(seconds: 95),
@@ -119,8 +125,13 @@ class OyudentApi {
     return name;
   }
 
-  Future<Map<String, dynamic>> orderDetails(String id) async {
-    final response = await get('/order/detail/${Uri.encodeComponent(id)}');
+  Future<Map<String, dynamic>> orderDetails(String id, {String? branch}) async {
+    final query = branch == null
+        ? ''
+        : '?branch_id=${Uri.encodeQueryComponent(branch)}';
+    final response = await get(
+      '/order/detail/${Uri.encodeComponent(id)}$query',
+    );
     final data = response['data'];
     if (data is! Map<String, dynamic> || data['items'] is! List) {
       throw const FormatException('Захиалгын мэдээлэл авах боломжгүй байна.');

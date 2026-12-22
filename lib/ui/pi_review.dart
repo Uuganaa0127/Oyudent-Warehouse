@@ -16,10 +16,12 @@ const _piFieldNames = {
 class _PiReview extends StatefulWidget {
   final String token;
   final String? branch;
+  final List<_Row> branches;
   final Future<void> Function() reload;
   const _PiReview({
     required this.token,
     required this.branch,
+    this.branches = const [],
     required this.reload,
   });
   @override
@@ -79,45 +81,63 @@ class _PiReviewState extends State<_PiReview> {
 
   String norm(dynamic value) => (value ?? '').toString().trim().toLowerCase();
   String id(Map row) => (row['id'] ?? row['product_id'] ?? '').toString();
+  bool allowed(_Row row) => _matchesBranch(
+    row,
+    widget.branch ?? '',
+    refs: widget.branches,
+    allowUnscoped: true,
+  );
+  String get branchQuery =>
+      'branch_id=${Uri.encodeQueryComponent(widget.branch ?? '')}';
   Future<List<Map<String, dynamic>>> products() async => _asMapList(
     await OyudentApi(widget.token).get(
-      '/product/list?no_paginate=1',
-      stage: 'Оюудентийн барааны каталогийг ачаалж байна',
+      '/product/list?no_paginate=1&$branchQuery',
+      stage: 'Барааны каталогийг ачаалж байна',
       limit: const Duration(minutes: 1),
     ),
-  ).where((r) => id(r).isNotEmpty).toList();
+  ).where((r) => id(r).isNotEmpty && allowed(r)).toList();
   Future<void> analyze() async {
     if (busy) return;
+    if (widget.branch?.trim().isNotEmpty != true) {
+      setState(() => error = 'Салбар сонгоно уу.');
+      return;
+    }
     final active = ++run;
     setState(() {
-      stage = 'Оюудентийн барааг ачаалж байна…';
+      stage = 'Барааг ачаалж байна…';
       progress = null;
       busy = true;
       error = null;
     });
     try {
       final refs = await importStep(
-        'Оюудентийн барааг ачаалж байна',
+        'Барааг ачаалж байна',
         (_) => products(),
         report: report,
         active: () => mounted,
       );
       if (!mounted) return;
 
-      final variants = receivingVariants(
-        await importStep(
-          'Барааны хувилбаруудыг ачаалж байна',
-          (_) => OyudentApi(widget.token).get(
-            '/product/variant/list?no_paginate=1',
-            stage: 'Барааны хувилбаруудыг ачаалж байна',
-            limit: const Duration(minutes: 1),
-          ),
-          report: report,
-          active: () => mounted,
-        ),
-      );
-      if (!mounted) return;
       final byId = {for (final p in refs) id(p): p};
+      final variants =
+          receivingVariants(
+                await importStep(
+                  'Барааны хувилбаруудыг ачаалж байна',
+                  (_) => OyudentApi(widget.token).get(
+                    '/product/variant/list?no_paginate=1&$branchQuery',
+                    stage: 'Барааны хувилбаруудыг ачаалж байна',
+                    limit: const Duration(minutes: 1),
+                  ),
+                  report: report,
+                  active: () => mounted,
+                ),
+              )
+              .where(
+                (v) =>
+                    allowed(v) && byId.containsKey(v['product_id'].toString()),
+              )
+              .toList();
+      if (!mounted) return;
       Map<String, List<Map<String, dynamic>>> index(
         List<Map<String, dynamic>> records,
         List<String> columns,
@@ -262,6 +282,8 @@ class _PiReviewState extends State<_PiReview> {
       final saved = await showDialog<bool>(
         context: context,
         builder: (_) => _ProductCreateDialog(
+          branch: widget.branch!,
+          branches: widget.branches,
           apiToken: widget.token,
           seedName: row['name']?.toString(),
           seedReference: row['reference']?.toString(),
@@ -286,9 +308,10 @@ class _PiReviewState extends State<_PiReview> {
       final added = await loadReceivingVariants(
         OyudentApi(widget.token),
         created!,
+        branch: widget.branch!,
       );
       final detail = await OyudentApi(widget.token)
-          .get('/product/${Uri.encodeComponent(created!)}');
+          .get('/product/${Uri.encodeComponent(created!)}?$branchQuery');
       if (!mounted) return;
       final data = detail['data'];
       final supplier = data is Map
@@ -296,11 +319,13 @@ class _PiReviewState extends State<_PiReview> {
           : null;
       setState(() {
         variantCatalog.addAll(
-          added.map(
-            (v) => {...v, 'supplier_name': supplier ?? row['review_brand']},
-          ),
+          added
+              .where(allowed)
+              .map(
+                (v) => {...v, 'supplier_name': supplier ?? row['review_brand']},
+              ),
         );
-        if (added.length == 1) {
+        if (added.length == 1 && allowed(added.single)) {
           row['chosen_variant'] = id(added.single);
           row['chosen_label'] = variantLabel(added.single);
         }
@@ -437,6 +462,7 @@ class _PiReviewState extends State<_PiReview> {
       builder: (_) => _IncomingInvoiceDialog(
         apiToken: widget.token,
         initialBranchId: widget.branch,
+        branches: widget.branches,
         onProductSaved: widget.reload,
         pi: {
           ...draft!,
@@ -552,6 +578,8 @@ class _PiReviewState extends State<_PiReview> {
                                       context: context,
                                       builder: (_) => _WarehouseSearch(
                                         widget.token,
+                                        branch: widget.branch,
+                                        branches: widget.branches,
                                         selectable: true,
                                         cachedStocks: warehouseCache,
                                         onLoaded: (v) => warehouseCache = v,

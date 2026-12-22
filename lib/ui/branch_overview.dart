@@ -144,12 +144,12 @@ class _BranchOverviewState extends State<_BranchOverview> {
     }
     try {
       final rows = await Future.wait(
-        ids.map((id) => _incomingStocks(widget.api, id)),
+        ids.map((id) => _incomingStocks(widget.api, id, refs: widget.branches)),
       );
       values[site] =
           Future.wait([
             for (int i = 0; i < ids.length; i++)
-              _stockValue(widget.api, ids[i], rows[i]),
+              _stockValue(widget.api, ids[i], rows[i], refs: widget.branches),
           ]).then((parts) {
             final total = _Valuation();
             for (final part in parts) {
@@ -160,7 +160,17 @@ class _BranchOverviewState extends State<_BranchOverview> {
       stock[site] = [
         for (final r in rows.expand((rows) => rows))
           _StockLine(
-            Product.fromApi({...?catalog[r['product_id']?.toString()], ...r}),
+            Product.fromApi({
+              if (catalog[r['product_id']?.toString()] case final meta?)
+                if (_matchesBranch(
+                  meta,
+                  r['branch_id'].toString(),
+                  refs: widget.branches,
+                  allowUnscoped: true,
+                ))
+                  ...meta,
+              ...r,
+            }),
           ),
       ];
     } catch (_) {
@@ -203,12 +213,18 @@ class _BranchOverviewState extends State<_BranchOverview> {
       }
       for (final r in refs) {
         final id = (r['id'] ?? r['warehouse_id'] ?? '').toString();
-        final branch = r['branch_id']?.toString();
         if (id.isEmpty) continue;
-        if (branch != null
-            ? branchSites[branch] != site
-            : !places.containsKey(id))
-          continue;
+        final visible = branchSites.entries.any(
+          (b) =>
+              b.value == site &&
+              _matchesBranch(
+                r,
+                b.key,
+                refs: widget.branches,
+                allowUnscoped: places.containsKey(id),
+              ),
+        );
+        if (!visible) continue;
         final name = (r['name'] ?? r['warehouse_name'] ?? '').toString().trim();
         if (name.isNotEmpty) places[id] = name;
       }
@@ -273,8 +289,14 @@ class _BranchOverviewState extends State<_BranchOverview> {
             : '';
         if (direction.isEmpty) continue;
         final date = _invoiceDate(r);
-        final ref = (r['invoice_number'] ?? '').toString().trim();
-        final id = r['order_id'] ?? r['out_invoice_id'] ?? r['invoice_id'];
+        final ref = _invoiceNumber(r);
+        final id =
+            r['order_id'] ??
+            r['orderId'] ??
+            r['out_invoice_id'] ??
+            r['outInvoiceId'] ??
+            r['invoice_id'] ??
+            r['invoiceId'];
         final key = (
           direction,
           fromId,
@@ -285,12 +307,20 @@ class _BranchOverviewState extends State<_BranchOverview> {
           key,
           () => (
             direction: direction,
-            title: ref.isEmpty ? (id ?? 'Шилжүүлэг').toString() : ref,
+            title: _invoiceTitle(r),
             date: date,
             lines: <_Row>[],
           ),
         );
         invoice.lines.add(r);
+        if (invoice.title == _noInvoiceNumber && ref.isNotEmpty) {
+          transfers[key] = (
+            direction: invoice.direction,
+            title: ref,
+            date: invoice.date,
+            lines: invoice.lines,
+          );
+        }
       }
       transferLoaded = true;
     } catch (e) {

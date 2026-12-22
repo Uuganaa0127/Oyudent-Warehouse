@@ -2,12 +2,15 @@ part of '../main.dart';
 
 class _InboxBell extends StatefulWidget {
   const _InboxBell({
+    super.key,
     required this.api,
+    required this.branch,
     required this.branches,
     required this.products,
     required this.reload,
   });
   final OyudentApi api;
+  final String branch;
   final List<Map<String, dynamic>> branches;
   final Iterable<Product> products;
   final Future<void> Function() reload;
@@ -38,14 +41,16 @@ class _InboxBellState extends State<_InboxBell> {
     if (polling || !mounted) return;
     polling = true;
     try {
-      final result = await widget.api.boxRequests();
+      final result = await widget.api.boxRequests(branch: widget.branch);
       if (!mounted) return;
       final old = {
         for (final r in _asMapList(updates.value['requests']))
           r['id']: r['state'],
       };
-      final incoming = _asMapList(result['requests']);
-      updates.value = result;
+      final incoming = _asMapList(result['requests'])
+          .where((row) => row['branch']?.toString() == widget.branch)
+          .toList();
+      updates.value = {...result, 'requests': incoming};
       if (result['admin'] == false) clock?.cancel();
       final count = incoming
           .where(
@@ -81,6 +86,7 @@ class _InboxBellState extends State<_InboxBell> {
       context: context,
       builder: (_) => _InboxDialog(
         api: widget.api,
+        branch: widget.branch,
         branches: widget.branches,
         products: widget.products,
         updates: updates,
@@ -116,6 +122,7 @@ class _InboxBellState extends State<_InboxBell> {
 class _InboxDialog extends StatefulWidget {
   const _InboxDialog({
     required this.api,
+    required this.branch,
     required this.branches,
     required this.products,
     required this.updates,
@@ -123,6 +130,7 @@ class _InboxDialog extends StatefulWidget {
     required this.reload,
   });
   final OyudentApi api;
+  final String branch;
   final List<Map<String, dynamic>> branches;
   final Iterable<Product> products;
   final ValueNotifier<Map<String, dynamic>> updates;
@@ -196,12 +204,19 @@ class _InboxDialogState extends State<_InboxDialog> {
       );
       if (yes != true || !mounted) return;
     }
-    await widget.api.boxRequests(id: row['id'], payload: {'action': command});
+    await widget.api.boxRequests(
+      branch: widget.branch,
+      id: row['id'],
+      payload: {'action': command},
+    );
   }
 
   Future<void> review(int id) async {
-    final row = await widget.api.boxRequests(id: id);
+    final row = await widget.api.boxRequests(branch: widget.branch, id: id);
     if (!mounted || !['ready', 'manual'].contains(row['state'])) return;
+    if (row['branch']?.toString() != widget.branch || row['id'] != id) {
+      throw const FormatException('Хүсэлтийн салбар зөрүүтэй байна.');
+    }
     final fields = <BoxField, String>{
       for (final f in BoxField.values)
         if (f.clean(row['fields'][f.name]) case final String v) f: v,
@@ -221,6 +236,8 @@ class _InboxDialogState extends State<_InboxDialog> {
       context: context,
       barrierDismissible: false,
       builder: (_) => _ProductCreateDialog(
+        branch: widget.branch,
+        branches: widget.branches,
         apiToken: widget.api.token,
         inboxRequest: request,
         requestId: id,

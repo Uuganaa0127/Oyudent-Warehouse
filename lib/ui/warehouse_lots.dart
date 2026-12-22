@@ -64,6 +64,7 @@ List<Widget> _expiryWidgets(
               [
                 if (_stockLot(r).isNotEmpty) _stockLot(r),
                 if (r['warehouse_name'] != null) r['warehouse_name'],
+                if (_invoiceNumber(r).isNotEmpty) '№ ${_invoiceNumber(r)}',
                 '${r['quantity']} ш',
               ].join(' · '),
               if (firstUsable) 'Эхэлж олгох лот',
@@ -124,18 +125,32 @@ class _TraceViewState extends State<_TraceView> {
     final hub = widget.hub, api = hub.api;
     final stockHits = <String>[], orderHits = <String>[];
     try {
-      for (final b in hub.branches) {
-        if (!mounted) return;
-        final rows = await _incomingStocks(api, b['id'].toString());
-        for (final r in rows.where(
-          (r) =>
-              _stockLot(r).trim().toLowerCase() == code &&
-              _orderNumber(r['quantity']) > 0,
-        )) {
-          stockHits.add(
-            '${b['name'] ?? b['id']} · ${_stockCaption(r)} · ${r['warehouse_name'] ?? ''} · ${r['quantity']} ш',
-          );
-        }
+      final branch = hub.branchId;
+      if (branch.isEmpty ||
+          !hub.branches.any((b) => b['id'].toString() == branch)) {
+        throw const FormatException('Салбар сонгоно уу.');
+      }
+      final rows = await _incomingStocks(
+        api,
+        branch,
+        refs: hub.branches,
+        includeNumbers: true,
+      );
+      for (final row in rows.where(
+        (r) =>
+            _stockLot(r).trim().toLowerCase() == code &&
+            _orderNumber(r['quantity']) > 0,
+      )) {
+        final number = _invoiceNumber(row);
+        stockHits.add(
+          _joinFields([
+            hub.location,
+            _stockCaption(row),
+            row['warehouse_name'],
+            if (number.isNotEmpty) '№ $number',
+            '${row['quantity']} ш',
+          ]),
+        );
       }
       if (!mounted) return;
       setState(() {
@@ -143,36 +158,44 @@ class _TraceViewState extends State<_TraceView> {
         status = 'Хүргэгдсэн баримтуудыг шалгаж байна…';
       });
       final response = await api.get(
-        '/order/list?no_paginate=1&sort=-created_at,-id',
+        '/order/list?no_paginate=1&sort=-created_at,-id&status_code=ORDER_STATUS_DELIVERED&branch_id=${Uri.encodeQueryComponent(branch)}',
       );
       if (response['data'] is! List && response['items'] is! List)
         throw const FormatException('Захиалгын жагсаалт дутуу.');
-      final allowed = hub.branches.map((b) => b['id'].toString()).toSet();
       final delivered = _asMapList(response)
           .where(
             (o) =>
                 o['status_code'] == 'ORDER_STATUS_DELIVERED' &&
-                (o['branch_id'] == null ||
-                    allowed.contains(o['branch_id'].toString())),
+                (o['id'] ?? '').toString().trim().isNotEmpty &&
+                _atBranch(o, branch, refs: hub.branches),
           )
           .toList();
       for (int i = 0; i < delivered.length; i += 4) {
         if (!mounted) return;
         final batch = delivered.skip(i).take(4).toList();
         final details = await Future.wait(
-          batch.map((o) => api.orderDetails(o['id'].toString())),
+          batch.map(
+            (o) => _orderAtBranch(
+              api,
+              branch,
+              o['id'].toString(),
+              refs: hub.branches,
+            ),
+          ),
         );
         for (var j = 0; j < details.length; j++) {
           final order = {...batch[j], ...details[j]};
-          if (order['status_code'] != 'ORDER_STATUS_DELIVERED' ||
-              !allowed.contains(order['branch_id'].toString()))
-            continue;
+          if (order['status_code'] != 'ORDER_STATUS_DELIVERED') continue;
+          final detailNumber = _invoiceNumber(details[j]);
+          final title = detailNumber.isEmpty
+              ? _invoiceTitle(batch[j])
+              : detailNumber;
           for (final row in _asMapList(order['items'])) {
             final lot =
                 _readDispatchNote(row['note']).fields.lot ?? _stockLot(row);
             if (lot.trim().toLowerCase() != code) continue;
             orderHits.add(
-              '${order['company_name'] ?? 'Харилцагч тодорхойгүй'} · ${order['invoice_number'] ?? order['id']} · ${_stockCaption(row)} · ${row['quantity']} ш',
+              '${order['company_name'] ?? 'Харилцагч тодорхойгүй'} · $title · ${_stockCaption(row)} · ${row['quantity']} ш',
             );
           }
         }

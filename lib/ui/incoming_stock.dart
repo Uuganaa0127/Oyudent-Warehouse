@@ -22,6 +22,8 @@ Map<_IncomingKey, num> _availableByLocation(
 Future<List<Map<String, dynamic>>> _incomingStocks(
   OyudentApi api,
   String branch, {
+  List<_Row> refs = const [],
+  bool includeNumbers = false,
   Duration limit = const Duration(seconds: 30),
 }) async {
   final result = await api.get(
@@ -30,11 +32,26 @@ Future<List<Map<String, dynamic>>> _incomingStocks(
   );
   if (result['data'] is! List && result['items'] is! List)
     throw const FormatException('Үлдэгдлийн мэдээлэл дутуу ирлээ.');
-  return _asMapList(result)
-      .where(
-        (r) => r['branch_id'] == null || r['branch_id'].toString() == branch,
-      )
-      .toList();
+  if (!_matchesBranch(result, branch, refs: refs, allowUnscoped: true)) {
+    throw const FormatException('Үлдэгдлийн салбар зөрж байна.');
+  }
+  final rows = _asMapList(result);
+  // Legacy get-available-stocks omits the branch on every row. Only
+  // inherit the requested branch for that single-scope response shape.
+  final scoped = rows.any(
+    (r) =>
+        _matchesBranch(r, branch, refs: refs) ||
+        !_matchesBranch(r, branch, refs: refs, allowUnscoped: true),
+  );
+  final stock = [
+    for (final row in rows)
+      if (_matchesBranch(row, branch, refs: refs, allowUnscoped: !scoped) &&
+          !(_orderInvoiceId(row) == '' && (_amount(row['quantity']) ?? 0) == 0))
+        <String, dynamic>{...row, 'branch_id': branch},
+  ];
+  return includeNumbers
+      ? await _withReceiptNumbers(api, branch, refs, stock)
+      : stock;
 }
 
 class _IncomingReceipt {
@@ -55,7 +72,7 @@ class _IncomingReceipt {
 
   ({String text, bool confirmed}) check(List<Map<String, dynamic>> stocks) {
     final totals = _availableByLocation(
-      stocks.where((r) => id == null || r['in_invoice_id']?.toString() == id),
+      stocks.where((r) => id == null || _orderInvoiceId(r)?.toString() == id),
     );
     if (id == null && before == null)
       return (

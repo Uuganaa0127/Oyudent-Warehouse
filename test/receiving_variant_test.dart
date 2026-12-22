@@ -27,7 +27,7 @@ void main() {
   });
 
   testWidgets(
-    'receiving chooses the second product-detail variant and saves its ID',
+    'receiving saves the selected variant and the scoped shelf placement',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1024, 768);
@@ -51,11 +51,22 @@ void main() {
           await tester.pumpAndSettle();
           Future<void> tap(Finder target) async {
             await tester.ensureVisible(target);
+            await tester.pumpAndSettle();
             await tester.tap(target);
             await tester.pumpAndSettle();
           }
 
           await tap(find.text('Орлого нэмэх').first);
+          expect(find.text('Centech'), findsOneWidget);
+          expect(find.text('Oyudent'), findsNothing);
+          expect(find.text('Тавиурын дугаар'), findsOneWidget);
+          await tap(find.text('Орлогын баримт хадгалах'));
+          expect(find.text('Нэхэмжлэхийн дугаар оруулна уу.'), findsOneWidget);
+          expect(saved, isNull);
+          await tester.enterText(
+            find.widgetWithText(TextField, 'Нэхэмжлэхийн дугаар'),
+            '  CT-900  ',
+          );
           Finder dropdown(String label) => find.descendant(
             of: find.byWidgetPredicate(
               (w) => w is InputDecorator && w.decoration.labelText == label,
@@ -93,10 +104,29 @@ void main() {
           await tap(dropdown('Хувилбар / баркод'));
           await tap(find.text('A2 · 102').last);
           await tap(dropdown('Агуулах'));
+          expect(find.text('Foreign warehouse'), findsNothing);
+          await tap(find.text('Other store').last);
+          await tap(dropdown('Тавиурын дугаар'));
+          expect(find.text('CT-02'), findsNothing);
+          await tap(find.text('Other-01').last);
+          await tap(dropdown('Агуулах'));
           await tap(find.text('Shelf').last);
+          expect(find.text('Оноогоогүй'), findsOneWidget);
+          await tap(dropdown('Тавиурын дугаар'));
+          expect(find.text('Other-01'), findsNothing);
+          expect(find.text('OY-01'), findsNothing);
+          await tap(find.text('CT-02').last);
           await tap(find.text('Орлогын баримт хадгалах'));
           expect(saved?['list'].single['product_variant_id'], 'v2');
           expect(saved?['list'].single['product_id'], 'p');
+          expect(saved?['invoice_number'], 'CT-900');
+          expect(saved?['branchId'], 'b');
+          final line = saved?['list'].single['lines'].single;
+          expect(line['warehouse_id'], 'w');
+          expect(line['placements'], [
+            {'location_id': '42', 'quantity': '1'},
+          ]);
+          expect(tester.takeException(), isNull);
         },
         () => MockClient((request) async {
           final path = request.url.path;
@@ -113,12 +143,29 @@ void main() {
             ];
           if (path.endsWith('/branch/list'))
             data = [
-              {'id': 'b', 'name': 'Branch'},
+              {'id': 'a', 'name': 'Oyudent'},
+              {'id': 'b', 'name': 'Centech'},
             ];
-          if (path.endsWith('/warehouse/ref/list'))
-            data = [
-              {'id': 'w', 'name': 'Shelf'},
-            ];
+          if (path.endsWith('/warehouse/locations')) {
+            expect(request.url.queryParameters['branch_id'], 'b');
+            data = {
+              'warehouses': [
+                {'id': 'w', 'name': 'Shelf', 'branch_id': 'b'},
+                {'id': 'other', 'name': 'Other store'},
+                {'id': 'a', 'name': 'Foreign warehouse', 'branch_id': 'a'},
+              ],
+              'locations': [
+                {'id': 42, 'code': 'CT-02', 'warehouse_id': 'w'},
+                {'id': 43, 'code': 'Other-01', 'warehouse_id': 'other'},
+                {
+                  'id': 44,
+                  'code': 'OY-01',
+                  'warehouse_id': 'w',
+                  'branch_id': 'a',
+                },
+              ],
+            };
+          }
           if (path.endsWith('/product/p'))
             data = {
               'id': 'p',

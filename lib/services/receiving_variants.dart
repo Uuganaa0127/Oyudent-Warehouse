@@ -71,18 +71,22 @@ String receivingVariantLabel(Map row) {
 
 Future<List<Map<String, dynamic>>> loadReceivingVariants(
   OyudentApi api,
-  String productId,
-) async {
+  String productId, {
+  required String branch,
+}) async {
+  final scope = 'branch_id=${Uri.encodeQueryComponent(branch)}';
   try {
     final body = await api.get(
-      '/product/variant/list?no_paginate=1&product_id=${Uri.encodeQueryComponent(productId)}',
+      '/product/variant/list?no_paginate=1&product_id=${Uri.encodeQueryComponent(productId)}&$scope',
     );
     final options = receivingVariants(body, productId: productId);
     if (options.isNotEmpty) return options;
   } on Exception {
     // The product editor also exposes the variants through product details.
   }
-  final response = await api.get('/product/${Uri.encodeComponent(productId)}');
+  final response = await api.get(
+    '/product/${Uri.encodeComponent(productId)}?$scope',
+  );
   final data = response['data'];
   if (data is! Map ||
       data['id']?.toString() != productId ||

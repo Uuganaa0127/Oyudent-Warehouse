@@ -16,6 +16,14 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       Map? saved;
       final details = [
+        {
+          'id': 'wrong',
+          'branch_id': 'other',
+          'first_quantity': '100',
+          'product_id': 'p',
+          'variant_id': 'v',
+          'warehouse_id': 'w',
+        },
         for (final lot in ['A', 'B'])
           {
             'id': 'stock-$lot',
@@ -50,6 +58,10 @@ void main() {
           await tester.pumpAndSettle();
           await tester.tap(find.byTooltip('Орлогын баримт засах'));
           await tester.pumpAndSettle();
+          expect(find.text('CT-1, CT-2'), findsOneWidget);
+          expect(find.textContaining('OY-1'), findsNothing);
+          final number = find.widgetWithText(TextField, 'Нэхэмжлэхийн дугаар');
+          expect(tester.widget<TextField>(number).controller!.text, 'R-1');
           final quantities = find.widgetWithText(TextField, 'Тоо хэмжээ');
           expect(quantities, findsNWidgets(2));
           expect(
@@ -69,6 +81,9 @@ void main() {
           await tester.pumpAndSettle();
           expect(saved, isNotNull);
           final rows = (saved!['list'] as List).single['lines'] as List;
+          expect(saved!['invoice_number'], 'R-1');
+          expect(saved!['branchId'], 'b');
+          expect(rows.every((r) => !r.containsKey('placements')), isTrue);
           expect(rows.map((r) => r['quantity']), [100, 50]);
           expect(rows.map((r) => r['stock_id']), ['stock-A', 'stock-B']);
           expect(rows.map((r) => r['batch_number']), ['A', 'B']);
@@ -86,7 +101,8 @@ void main() {
               {
                 'id': 'receipt',
                 'branch_id': 'b',
-                'invoice_number': 'R-1',
+                'invoice_number': '',
+                'invoiceNo': 'R-1',
                 'invoice_date': '2026-12-17',
               },
             ];
@@ -94,10 +110,26 @@ void main() {
             data = [
               {'id': 'b', 'name': 'Branch'},
             ];
-          if (path.endsWith('/warehouse/ref/list'))
-            data = [
-              {'id': 'w', 'name': 'Shelf'},
-            ];
+          if (path.endsWith('/warehouse/locations'))
+            data = {
+              'warehouses': [
+                {'id': 'w', 'name': 'Shelf'},
+              ],
+              'locations': [
+                for (final id in ['CT-1', 'CT-2', 'OY-1'])
+                  {'id': id, 'code': id, 'warehouse_id': 'w'},
+              ],
+              'rows': [
+                for (final id in ['CT-1', 'CT-2', 'OY-1'])
+                  {
+                    'branch_id': id == 'OY-1' ? 'other' : 'b',
+                    'stock_id': 'stock-A',
+                    'warehouse_id': 'w',
+                    'location_id': id,
+                    'code': id,
+                  },
+              ],
+            };
           if (path.endsWith('/product/list'))
             data = [
               {'id': 'p', 'name': 'Resin'},
@@ -106,7 +138,10 @@ void main() {
             data = [
               {'id': 'v', 'product_id': 'p', 'barcode': '123'},
             ];
-          if (path.endsWith('/stock-detail/list')) data = details;
+          if (path.endsWith('/stock-detail/list')) {
+            expect(req.url.queryParameters['branch_id'], 'b');
+            data = details;
+          }
           if (path.endsWith('/get-available-stocks'))
             data = [
               for (final r in details) {...r, 'in_invoice_id': 'receipt'},

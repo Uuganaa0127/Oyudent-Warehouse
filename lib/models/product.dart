@@ -43,7 +43,7 @@ class Product {
       source['scope'],
       source['warehouse_name'],
       source['shelf_label'],
-      source['invoice_number'],
+      _invoiceNumber(source),
       source['batch_number'],
       source['lot_no'],
       source['note'],
@@ -231,10 +231,15 @@ String _apiMessage(Map<String, dynamic> body, int statusCode) {
       .toString();
 }
 
-Object? _orderInvoiceId(Map<String, dynamic> stock) =>
-    stock['in_invoice_id'] == '00000000-0000-0000-0000-000000000000'
-    ? ''
-    : stock['in_invoice_id'];
+Object? _orderInvoiceId(Map<String, dynamic> stock) {
+  final doc = stock['in_invoice'] ?? stock['inInvoice'] ?? stock['invoice'];
+  final id =
+      stock['in_invoice_id'] ??
+      stock['inInvoiceId'] ??
+      stock['invoice_id'] ??
+      (doc is Map ? doc['id'] : null);
+  return id == '00000000-0000-0000-0000-000000000000' ? '' : id;
+}
 
 List<String> _searchTerms(String text) => text
     .toLowerCase()
@@ -318,7 +323,10 @@ List<Product> _mergeWarehouseStock(
   }
   for (final catalog in apiCatalog) {
     final id = (catalog['id'] ?? catalog['product_id'] ?? '').toString();
-    if (id.isEmpty || !stockedIds.contains(id)) {
+    // Shared references are searchable in receiving. An unlinked catalog
+    // item alone is not evidence that a branch ever held this product.
+    if (catalog['branch_id'] != null &&
+        (id.isEmpty || !stockedIds.contains(id))) {
       productsWithStock.add(Product.fromCatalog(catalog));
     }
   }

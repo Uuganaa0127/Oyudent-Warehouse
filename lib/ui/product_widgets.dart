@@ -14,6 +14,7 @@ String _optionDescription(Product p) {
     row['unit_name'],
     row['warehouse_name'],
     row['shelf_label'],
+    if (_invoiceNumber(row).isNotEmpty) 'Нэхэмжлэх № ${_invoiceNumber(row)}',
     if (p.barcode.isNotEmpty) p.barcode,
     if (receiptBatchNumber(row).isNotEmpty) 'Лот: ${receiptBatchNumber(row)}',
     if (row['expiration_date'] != null)
@@ -98,24 +99,17 @@ class _StockOptionsState extends State<_StockOptions> {
     ].whereType<String>().where((s) => s.isNotEmpty).join(' · ');
   }
 
-  Widget stockTile(
-    Product p,
-    String title, {
-    bool showWarehouse = false,
-    bool showReceipt = false,
-  }) {
+  Widget stockTile(Product p, String title, {bool showWarehouse = false}) {
     final row = p.apiStock;
     final lot = receiptBatchNumber(row);
-    final receipt =
-        row?['invoice_number'] ?? (row == null ? null : _orderInvoiceId(row));
+    final receipt = _invoiceNumber(row ?? const {});
     final detail = [
       if (showWarehouse) warehouseLabel(p),
       if (row?['shelf_label'] != null) row!['shelf_label'],
       if (lot.isNotEmpty) 'Лот: $lot',
       if (row?['expiration_date'] != null)
         'Дуусах: ${_displayApiDate(row?['expiration_date'])}',
-      if (showReceipt && receipt != null && receipt.toString().isNotEmpty)
-        'Баримт: $receipt',
+      if (receipt.isNotEmpty) 'Нэхэмжлэх № $receipt',
       '${stockLabel([p])} · ₮${_money(p.price.toDouble())}',
     ].join(' · ');
     return ListTile(
@@ -171,7 +165,6 @@ class _StockOptionsState extends State<_StockOptions> {
                     _orderInvoiceId(line.apiStock!) == ''
                         ? 'Орлогын баримтгүй'
                         : 'Орлогын мөр',
-                    showReceipt: true,
                   ),
               ],
             ),
@@ -245,6 +238,9 @@ class _InventoryRow extends StatelessWidget {
           [
             product.reference,
             group.multiple ? group.optionsLabel : product.lotNumber,
+            if (!group.multiple &&
+                _invoiceNumber(product.apiStock ?? const {}).isNotEmpty)
+              'Нэхэмжлэх № ${_invoiceNumber(product.apiStock!)}',
           ].where((s) => s.isNotEmpty).join(' · '),
         ),
         trailing: Text(
@@ -282,7 +278,14 @@ class _InventoryRow extends StatelessWidget {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  group.multiple ? product.categoryName : product.detail,
+                  group.multiple
+                      ? product.categoryName
+                      : _joinFields([
+                          product.detail,
+                          if (_invoiceNumber(product.apiStock ?? const {})
+                              .isNotEmpty)
+                            'Нэхэмжлэх № ${_invoiceNumber(product.apiStock!)}',
+                        ]),
                   style: const TextStyle(color: muted, fontSize: 9),
                 ),
               ],

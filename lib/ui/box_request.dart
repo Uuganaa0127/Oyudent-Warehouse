@@ -83,7 +83,10 @@ class _BoxFormState extends State<_BoxForm> {
   final extracted = <BoxField>{};
   BoxValues get values => {
     for (final item in inputs.entries)
-      if (item.value.text.trim().isNotEmpty) item.key: item.value.text.trim(),
+      if (item.value.text.trim().isNotEmpty)
+        item.key: item.key == BoxField.expiry
+            ? _normalizedExpiry(item.value.text) ?? item.value.text.trim()
+            : item.value.text.trim(),
   };
   void clearExtracted() {
     for (final f in extracted) {
@@ -513,7 +516,9 @@ class _BoxFormState extends State<_BoxForm> {
                   _ProductFields(
                     children: [
                       for (final f in BoxField.values)
-                        if (detailed || f == BoxField.lot)
+                        if (detailed ||
+                            f == BoxField.lot ||
+                            f == BoxField.expiry)
                           TextField(
                             key: ValueKey(f),
                             controller: inputs[f],

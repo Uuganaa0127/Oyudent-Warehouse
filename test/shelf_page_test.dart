@@ -103,12 +103,17 @@ void main() {
     await tester.tap(find.text('Тоолох'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('shelf-qty')), '8');
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Дуусах огноо'),
+      '2029-9',
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Хадгалах'));
     await tester.pumpAndSettle();
     expect(api.saved?['counted'], '8');
     expect(api.saved?['expected'], '10.000');
     expect(api.saved?['location_id'], 'a');
+    expect(api.saved?['expiration_date'], '2029-09');
     expect(tester.takeException(), isNull);
   });
 }

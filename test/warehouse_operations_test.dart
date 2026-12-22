@@ -42,24 +42,45 @@ void main() {
             hasLength(1),
           );
           expect(find.textContaining('Clinic 1'), findsOneWidget);
+          expect(find.textContaining('CEN-OUT-9'), findsOneWidget);
+          expect(find.textContaining('CEN-IN-1'), findsOneWidget);
+          expect(find.textContaining('Foreign'), findsNothing);
+          expect(
+            requests.where((s) => s.contains('/order/detail/')),
+            hasLength(1),
+          );
           expect(find.textContaining('Other clinic'), findsNothing);
           expect(find.textContaining('Хайлт дутуу'), findsNothing);
         },
         () => MockClient((req) async {
           expect(req.method, 'GET');
           requests.add(req.url.path);
+          if (req.url.path.contains('/order/')) {
+            expect(req.url.queryParameters['branch_id'], '1');
+          }
           Object data = [];
           if (req.url.path.endsWith('/branch/ref'))
             data = [
-              {'id': 1, 'name': 'Main'},
+              {'id': 1, 'name': 'Centech'},
+              {'id': 2, 'name': 'Oyudent'},
             ];
           if (req.url.path.endsWith('/get-available-stocks'))
             data = [
               {
                 'product_id': 2,
                 'product_name': 'Real resin',
+                'branch_id': 1,
+                'in_invoice_number': 'CEN-IN-1',
                 'lot_no': 'LOT-42',
                 'quantity': 5,
+                'expiration_date': expiry,
+              },
+              {
+                'product_id': 2,
+                'product_name': 'Foreign resin',
+                'branchId': 2,
+                'lot_no': 'LOT-42',
+                'quantity': 88,
                 'expiration_date': expiry,
               },
             ];
@@ -70,13 +91,26 @@ void main() {
                 'status_code': 'ORDER_STATUS_DELIVERED',
                 'branch_id': 1,
               },
+              {
+                'id': 10,
+                'status_code': 'ORDER_STATUS_DELIVERED',
+                'branch_id': 2,
+              },
+              {'id': 11, 'status_code': 'ORDER_STATUS_DELIVERED'},
             ];
           if (req.url.path.endsWith('/order/detail/9'))
             data = {
               'branch_id': 1,
               'company_name': 'Clinic 1',
+              'invoiceNumber': 'CEN-OUT-9',
               'items': [
                 {'lot_no': 'LOT-42', 'quantity': 1},
+                {
+                  'lot_no': 'LOT-42',
+                  'quantity': 9,
+                  'branch_id': 2,
+                  'product_name': 'Foreign order item',
+                },
               ],
             };
           return http.Response.bytes(

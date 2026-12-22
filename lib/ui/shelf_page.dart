@@ -2,11 +2,79 @@ part of '../main.dart';
 
 typedef _ShelfRow = Map<String, dynamic>;
 
+// The location API returns a flat list, separate from the warehouse list.
+// Validate both ownership and the warehouse link before presenting a shelf.
+typedef _ShelfData = ({
+  List<_ShelfRow> warehouses,
+  List<_ShelfRow> places,
+  List<_ShelfRow> rows,
+  List<_ShelfRow> history,
+});
+
+Future<_ShelfData> _loadShelfData(
+  OyudentApi api,
+  String branch,
+  List<_Row> refs,
+) async {
+  if (branch.trim().isEmpty) throw const FormatException('Салбар сонгоно уу.');
+  final data = (await api.get(
+    '/warehouse/locations?branch_id=${Uri.encodeQueryComponent(branch)}',
+  ))['data'];
+  bool allowed(Map row) =>
+      _matchesBranch(row, branch, refs: refs, allowUnscoped: true);
+  if (data is! Map ||
+      !allowed(data) ||
+      data['warehouses'] is! List ||
+      (data['locations'] != null && data['locations'] is! List)) {
+    throw const FormatException('Агуулах, тавиурын жагсаалт ирсэнгүй.');
+  }
+  String id(Object? value) => value?.toString().trim() ?? '';
+  final warehouseIds = <String>{};
+  final warehouses = <_ShelfRow>[];
+  for (final w in _asMapList(data['warehouses']).where(allowed)) {
+    final key = id(w['id']);
+    if (key.isEmpty || !warehouseIds.add(key)) continue;
+    warehouses.add({...w, 'id': key, 'name': w['name']?.toString() ?? key});
+  }
+  Iterable<_ShelfRow> scoped(String field) sync* {
+    for (final row in _asMapList(data[field]).where(allowed)) {
+      final warehouse = id(row['warehouse_id']);
+      if (!warehouseIds.contains(warehouse)) continue;
+      yield {
+        ...row,
+        'warehouse_id': warehouse,
+        if (row['location_id'] != null) 'location_id': id(row['location_id']),
+      };
+    }
+  }
+
+  final places = <String, _ShelfRow>{};
+  for (final p in scoped('locations')) {
+    final key = id(p['id']), code = id(p['code']);
+    if (key.isEmpty || code.isEmpty) continue;
+    places[key] = {...p, 'id': key, 'code': code};
+  }
+  return (
+    warehouses: warehouses,
+    places: places.values.toList(),
+    rows: scoped('rows')
+        .where(
+          (row) =>
+              row['location_id'] == null ||
+              places[row['location_id']]?['warehouse_id'] ==
+                  row['warehouse_id'],
+        )
+        .toList(),
+    history: scoped('history').toList(),
+  );
+}
+
 class ShelfPage extends StatefulWidget {
   const ShelfPage({
     super.key,
     required this.api,
     required this.branch,
+    this.branches = const [],
     this.count = false,
     this.history = false,
     this.embedded = false,
@@ -15,6 +83,7 @@ class ShelfPage extends StatefulWidget {
   });
   final OyudentApi api;
   final String branch;
+  final List<_Row> branches;
   final bool count, history, embedded;
   final Future<void> Function()? onInvoice;
   final VoidCallback? onChanged;
@@ -27,10 +96,21 @@ class _ShelfPageState extends State<ShelfPage> {
   List<_ShelfRow> places = [], warehouses = [], rows = [], history = [];
   String warehouse = '', location = '', error = '';
   bool loading = true, saving = false;
+  int revision = 0;
   late bool log = widget.history;
   @override
   void initState() {
     super.initState();
+    load();
+  }
+
+  @override
+  void didUpdateWidget(ShelfPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.branch == oldWidget.branch) return;
+    search.clear();
+    warehouse = location = '';
+    places = warehouses = rows = history = [];
     load();
   }
 
@@ -41,23 +121,29 @@ class _ShelfPageState extends State<ShelfPage> {
   }
 
   Future<void> load({String? selectName}) async {
+    final request = ++revision;
     setState(() {
       loading = true;
       error = '';
     });
     try {
-      final data =
-          (await widget.api.get(
-                '/warehouse/locations?branch_id=${Uri.encodeQueryComponent(widget.branch)}',
-              ))['data']
-              as Map;
-      if (!mounted) return;
-      if (!data.containsKey('warehouses'))
-        throw const FormatException('Агуулахын жагсаалт ирсэнгүй.');
-      places = List<_ShelfRow>.from(data['locations'] ?? const []);
-      warehouses = List<_ShelfRow>.from(data['warehouses'] ?? const []);
-      rows = List<_ShelfRow>.from(data['rows'] ?? const []);
-      history = List<_ShelfRow>.from(data['history'] ?? const []);
+      final data = await _loadShelfData(
+        widget.api,
+        widget.branch,
+        widget.branches,
+      );
+      if (!mounted || request != revision) return;
+      final stocks = await _withReceiptNumbers(
+        widget.api,
+        widget.branch,
+        widget.branches,
+        data.rows,
+      );
+      if (!mounted || request != revision) return;
+      places = data.places;
+      warehouses = data.warehouses;
+      rows = stocks;
+      history = data.history;
       if (selectName != null) {
         final matches = warehouses.where(
           (w) =>
@@ -74,9 +160,9 @@ class _ShelfPageState extends State<ShelfPage> {
           !options(warehouse).any((p) => p['id'] == location))
         location = '';
     } catch (e) {
-      error = e.toString();
+      if (request == revision) error = e.toString();
     } finally {
-      if (mounted) setState(() => loading = false);
+      if (mounted && request == revision) setState(() => loading = false);
     }
   }
 
@@ -94,6 +180,8 @@ class _ShelfPageState extends State<ShelfPage> {
               'location_id': body['from_id'],
               'expected': body['expected'],
               'counted': body['quantity'],
+              if (body['expiration_date'] != null)
+                'expiration_date': body['expiration_date'],
               'at': DateTime.now().toUtc().toIso8601String(),
             },
           ],
@@ -373,6 +461,8 @@ class _ShelfPageState extends State<ShelfPage> {
 
   Future<void> action(_ShelfRow r, bool count) async {
     String? dest;
+    final initialExpiry = _normalizedExpiry(_lotExpiry(r)) ?? '';
+    String? expiry = initialExpiry;
     String qty = '';
     final ok = await showDialog<bool>(
       context: context,
@@ -383,7 +473,7 @@ class _ShelfPageState extends State<ShelfPage> {
               n != null &&
               n.isFinite &&
               (count
-                  ? n >= 0
+                  ? n >= 0 && expiry != null
                   : dest != null && n > 0 && n <= num.parse(r['qty']));
           return AlertDialog(
             title: Text(count ? 'Тооллого бүртгэх' : 'Байршил шилжүүлэх'),
@@ -425,10 +515,17 @@ class _ShelfPageState extends State<ShelfPage> {
                     ),
                     onChanged: (v) => refresh(() => qty = v.trim()),
                   ),
-                  if (count)
+                  if (count) ...[
+                    const SizedBox(height: 18),
+                    _CountExpiryField(
+                      initial: initialExpiry,
+                      onChanged: (date) => refresh(() => expiry = date),
+                    ),
+                    const SizedBox(height: 12),
                     const Text(
                       'Админ батлахад энэ тавиурын зөрүүгээр үлдэгдэл засагдана.',
                     ),
+                  ],
                 ],
               ),
             ),
@@ -453,6 +550,7 @@ class _ShelfPageState extends State<ShelfPage> {
         'from_id': r['location_id'],
         'to_id': dest == '' ? null : dest,
         'quantity': qty,
+        if (count && expiry?.isNotEmpty == true) 'expiration_date': expiry,
         'expected': r['qty'],
       });
   }
@@ -461,13 +559,14 @@ class _ShelfPageState extends State<ShelfPage> {
     setState(() => saving = true);
     try {
       final list = await widget.api.get(
-        '/order/list?no_paginate=1&sort=-created_at,-id&status_code=ORDER_STATUS_PENDING&branch_id=${widget.branch}',
+        '/order/list?no_paginate=1&sort=-created_at,-id&status_code=ORDER_STATUS_PENDING&branch_id=${Uri.encodeQueryComponent(widget.branch)}',
       );
       if (!mounted) return;
       final pending = _asMapList(list)
           .where(
             (r) =>
-                r['branch_id'] == widget.branch &&
+                _matchesBranch(r, widget.branch, refs: widget.branches) &&
+                _documentId(r, outgoing: true).isNotEmpty &&
                 r['status_code'] == 'ORDER_STATUS_PENDING',
           )
           .toList();
@@ -481,17 +580,19 @@ class _ShelfPageState extends State<ShelfPage> {
             for (final o in pending)
               SimpleDialogOption(
                 onPressed: () => Navigator.pop(ctx, o),
-                child: Text(
-                  "${o['invoice_number']} · ${o['company_name'] ?? ''}",
-                ),
+                child: Text(_joinFields([_invoiceTitle(o), o['company_name']])),
               ),
           ],
         ),
       );
       if (order == null || !mounted) return;
-      final detail = await widget.api.orderDetails(order['id']);
-      if (detail['branch_id'] != widget.branch ||
-          detail['status_code'] != 'ORDER_STATUS_PENDING')
+      final detail = await _orderAtBranch(
+        widget.api,
+        widget.branch,
+        _documentId(order, outgoing: true),
+        refs: widget.branches,
+      );
+      if (detail['status_code'] != 'ORDER_STATUS_PENDING')
         throw const FormatException('Захиалга өөрчлөгдсөн байна.');
       if (!mounted) return;
       await load();
@@ -502,7 +603,7 @@ class _ShelfPageState extends State<ShelfPage> {
         context: context,
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, refresh) => AlertDialog(
-            title: Text("Бэлтгэх · ${order['invoice_number']}"),
+            title: Text('Бэлтгэх · ${_invoiceTitle(order)}'),
             content: SizedBox(
               width: 520,
               child: ListView(
@@ -590,6 +691,7 @@ class _ShelfPageState extends State<ShelfPage> {
                 r['barcode'],
                 r['sku'],
                 r['batch_number'],
+                _invoiceNumber(r),
                 r['code'],
                 r['warehouse'],
                 r['source'],
@@ -791,6 +893,8 @@ class _ShelfPageState extends State<ShelfPage> {
                               r['warehouse'],
                               r['sku'],
                               r['batch_number'],
+                              if (_invoiceNumber(r).isNotEmpty)
+                                '№ ${_invoiceNumber(r)}',
                               if (r['expiration_date'] != null &&
                                   !r['expiration_date'].toString().startsWith(
                                     '0001',

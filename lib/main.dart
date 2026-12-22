@@ -34,6 +34,7 @@ import 'services/kimi_pi.dart';
 import 'services/box_recognition.dart';
 import 'services/timed_http.dart';
 part 'models/product.dart';
+part 'services/branch_scope.dart';
 part 'ui/app_version.dart';
 part 'ui/shelf_page.dart';
 part 'ui/app_theme.dart';

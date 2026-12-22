@@ -41,6 +41,14 @@ with TemporaryDirectory() as tmp:
         assert all(n.startswith(("build/web/","tools/")) or n=="LICENSE-Go.txt" for n in names)
         for f in ("pythonw.exe","python314.dll","_ssl.pyd","_sqlite3.pyd","_ctypes.pyd"):
             assert files.read("tools/"+f).startswith(b"MZ")
+        dll = files.read("tools/WebView2Loader.dll")
+        assert dll.startswith(b"MZ") and b"CreateCoreWebView2EnvironmentWithOptions" in dll
+        assert struct.unpack_from("<H",dll,struct.unpack_from("<I",dll,60)[0]+4)[0] == 0x8664
+        assert files.read("tools/WebView2-LICENSE.txt") and files.read("tools/WebView2-NOTICE.txt")
+        window = files.read("tools/desktop.py")
+        assert b"os.startfile" not in window and b"webbrowser.open" not in window
+        assert b"CreateCoreWebView2EnvironmentWithOptions" in window and b'"Navigate"' in window
+        print("WebView2 desktop host and x64 loader verified.")
         for src in (root/"tools/box_inbox.py", root/"tools/warehouse_server.py",root/"tools/windows/desktop.py"):
             assert files.read("tools/"+src.name)==src.read_bytes()
         for n in names:

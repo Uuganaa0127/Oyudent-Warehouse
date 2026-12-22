@@ -1,5 +1,19 @@
 part of '../main.dart';
 
+typedef _CountEntry = ({
+  _StockLine line,
+  int value,
+  String expiry,
+  DateTime at,
+});
+
+// A missing date is allowed. Preserve the precision printed on the package.
+String? _countExpiry(String raw) =>
+    raw.trim().isEmpty ? '' : _normalizedExpiry(raw);
+
+String _expiryCaption(String expiry) =>
+    'Дуусах огноо · ${expiry.isEmpty ? 'Бүртгээгүй' : expiry}';
+
 class _CountBook {
   _CountBook(this.storageKey);
   final String storageKey;
@@ -16,8 +30,12 @@ class _CountBook {
         for (final entry in draft.entries) {
           final row = byId[entry.key];
           final data = entry.value;
+          final expiry = data is Map
+              ? _countExpiry('${data['expiration_date'] ?? row?.expiry ?? ''}')
+              : null;
           if (row == null ||
               data is! Map ||
+              expiry == null ||
               data['expected'] != row.qty ||
               data['value'] is! int ||
               data['value'] < 0 ||
@@ -28,6 +46,7 @@ class _CountBook {
           entries[entry.key] = (
             line: row,
             value: data['value'],
+            expiry: expiry,
             at: DateTime.parse(data['at']),
           );
         }
@@ -41,6 +60,10 @@ class _CountBook {
       invalidated++;
       return true;
     });
+    // Reopening the count constructs new line objects for the same stock IDs.
+    entries.updateAll(
+      (id, e) => (line: byId[id]!, value: e.value, expiry: e.expiry, at: e.at),
+    );
     if (invalidated > 0) save();
   }
 
@@ -56,6 +79,7 @@ class _CountBook {
                   e.key: {
                     'expected': e.value.line.qty,
                     'value': e.value.value,
+                    'expiration_date': e.value.expiry,
                     'at': e.value.at.toIso8601String(),
                   },
               }),
@@ -65,7 +89,7 @@ class _CountBook {
     }
   }
 
-  final entries = <String, ({_StockLine line, int value, DateTime at})>{};
+  final entries = <String, _CountEntry>{};
   final requests = <_BoxRequest>[];
 }
 
@@ -186,21 +210,23 @@ class _QuickCountState extends State<_QuickCount>
   }
 
   Future<void> count(_StockLine l) async {
-    final result = await showDialog<({int value, bool next})>(
+    final result = await showDialog<({int value, String expiry, bool next})>(
       context: context,
-      builder: (_) => _CountQuantity(line: l),
+      builder: (_) => _CountQuantity(line: l, previous: book.entries[keys[l]]),
     );
     if (!mounted || result == null) return;
     setState(() {
       book.entries[keys[l]!] = (
         line: l,
         value: result.value,
+        expiry: result.expiry,
         at: DateTime.now(),
       );
       book.save();
       search.clear();
     });
     if (result.next) {
+      if (tabs.index != 0) tabs.animateTo(0);
       focus.requestFocus();
       _notice(context, '${l.product.name} · ${result.value} ш');
     } else {
@@ -244,6 +270,9 @@ class _QuickCountState extends State<_QuickCount>
       'Баркод',
       'Хувилбар',
       'Лот',
+      'Нэхэмжлэхийн дугаар',
+      'Системийн дуусах огноо',
+      'Тоолсон дуусах огноо',
       'Байршил',
       'Систем',
       'Тоолсон',
@@ -260,6 +289,9 @@ class _QuickCountState extends State<_QuickCount>
         l.product.barcode,
         l.variant,
         l.lot,
+        _invoiceNumber(l.product.apiStock ?? const {}),
+        l.expiry,
+        e.expiry,
         l.place,
         _stockText(l.qty),
         '${e.value}',
@@ -268,7 +300,7 @@ class _QuickCountState extends State<_QuickCount>
     }
     try {
       await FilePicker.platform.saveFile(
-        fileName: 'count-${_opsDate(DateTime.now())}.csv',
+        fileName: _branchCsvName('count', hub.location),
         bytes: Uint8List.fromList(utf8.encode(csv.toString())),
       );
     } catch (_) {
@@ -412,7 +444,12 @@ class _QuickCountState extends State<_QuickCount>
                           l.product.name,
                           style: const TextStyle(fontWeight: FontWeight.w600),
                         ),
-                        subtitle: Text(_countDescription(l)),
+                        subtitle: Text(
+                          _countDescription(
+                            l,
+                            expiry: book.entries[keys[l]]?.expiry,
+                          ),
+                        ),
                         trailing: Icon(
                           counted(l)
                               ? Icons.check_circle
@@ -441,6 +478,7 @@ class _QuickCountState extends State<_QuickCount>
               e.value.line.product.apiStock?['id'],
           'expected': e.value.line.qty,
           'counted': e.value.value,
+          if (e.value.expiry.isNotEmpty) 'expiration_date': e.value.expiry,
           'at': e.value.at.toUtc().toIso8601String(),
         },
     ];
@@ -514,10 +552,14 @@ class _QuickCountState extends State<_QuickCount>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '${l.product.name} · ${_countDescription(l)}',
-
+                        '${l.product.name} · ${_countDescription(l, expiry: e.value.expiry)}',
                         style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
+                      if (l.expiry != e.value.expiry)
+                        Text(
+                          'Системийн огноо · ${l.expiry.isEmpty ? "Бүртгээгүй" : l.expiry}',
+                          style: const TextStyle(color: warningInk),
+                        ),
                       const SizedBox(height: 6),
                       Text(
                         'Систем ${_stockText(expected)} · Тоолсон $actual · Зөрүү ${_stockText(actual - expected)}',
@@ -526,14 +568,22 @@ class _QuickCountState extends State<_QuickCount>
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      TextButton(
-                        onPressed: saving
-                            ? null
-                            : () => setState(() {
-                                book.entries.remove(e.key);
-                                book.save();
-                              }),
-                        child: const Text('Тооллогыг цуцлах'),
+                      Wrap(
+                        children: [
+                          TextButton(
+                            onPressed: saving ? null : () => count(l),
+                            child: const Text('Засах'),
+                          ),
+                          TextButton(
+                            onPressed: saving
+                                ? null
+                                : () => setState(() {
+                                    book.entries.remove(e.key);
+                                    book.save();
+                                  }),
+                            child: const Text('Тооллогыг цуцлах'),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -611,24 +661,88 @@ class _QuickCountState extends State<_QuickCount>
   );
 }
 
-String _countDescription(_StockLine l) => [
-  l.product.reference,
-  l.variant,
-  l.lot,
-  l.place,
-  if (l.product.reference.isEmpty) l.product.barcode,
-  if (l.product.apiStock?['in_invoice_id'] != null) l.expiry,
-].where((s) => s.isNotEmpty).join(' · ');
+String _countDescription(
+  _StockLine l, {
+  String? expiry,
+  bool includeExpiry = true,
+}) {
+  final invoice = _invoiceNumber(l.product.apiStock ?? const {});
+  return [
+    l.product.reference,
+    l.variant,
+    l.lot,
+    if (invoice.isNotEmpty) 'Нэхэмжлэх № $invoice',
+    l.address,
+    if (l.product.reference.isEmpty) l.product.barcode,
+    if (includeExpiry) _expiryCaption(expiry ?? l.expiry),
+  ].where((s) => s.isNotEmpty).join(' · ');
+}
+
+class _CountExpiryField extends StatefulWidget {
+  const _CountExpiryField({required this.initial, required this.onChanged});
+  final String initial;
+  final ValueChanged<String?> onChanged;
+  @override
+  State<_CountExpiryField> createState() => _CountExpiryFieldState();
+}
+
+class _CountExpiryFieldState extends State<_CountExpiryField> {
+  late final input = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    input.dispose();
+    super.dispose();
+  }
+
+  Future<void> choose() async {
+    final initial =
+        _warehouseExpiry({'expiration_date': input.text}) ?? DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: initial.year < 1900 ? initial : DateTime(1900),
+      lastDate: initial.year >= 2100 ? initial : DateTime(2100),
+    );
+    if (!mounted || picked == null) return;
+    input.text = _opsDate(picked);
+    widget.onChanged(input.text);
+  }
+
+  @override
+  Widget build(BuildContext context) => TextField(
+    controller: input,
+    keyboardType: TextInputType.datetime,
+    onChanged: (value) => widget.onChanged(_countExpiry(value)),
+    decoration: InputDecoration(
+      labelText: 'Дуусах огноо',
+      floatingLabelBehavior: FloatingLabelBehavior.always,
+      hintText: 'YYYY-MM эсвэл YYYY-MM-DD',
+      errorText: _countExpiry(input.text) == null
+          ? 'YYYY-MM эсвэл YYYY-MM-DD'
+          : null,
+      suffixIcon: IconButton(
+        tooltip: 'Дуусах огноо сонгох',
+        icon: const Icon(Icons.calendar_month_outlined),
+        onPressed: choose,
+      ),
+    ),
+  );
+}
 
 class _CountQuantity extends StatefulWidget {
-  const _CountQuantity({required this.line});
+  const _CountQuantity({required this.line, this.previous});
   final _StockLine line;
+  final _CountEntry? previous;
   @override
   State<_CountQuantity> createState() => _CountQuantityState();
 }
 
 class _CountQuantityState extends State<_CountQuantity> {
-  final amount = TextEditingController();
+  late final amount = TextEditingController(
+    text: widget.previous?.value.toString(),
+  );
+  late String? expiry = widget.previous?.expiry ?? widget.line.expiry;
   String? error;
   @override
   void dispose() {
@@ -643,12 +757,17 @@ class _CountQuantityState extends State<_CountQuantity> {
   }
 
   void save(bool next) {
+    if (expiry == null) return;
     final raw = amount.text.trim();
     if (!RegExp(r'^\d{1,9}$').hasMatch(raw)) {
       setState(() => error = '0 эсвэл эерэг бүхэл тоо оруулна уу.');
       return;
     }
-    Navigator.pop(context, (value: int.parse(raw), next: next));
+    Navigator.pop(context, (
+      value: int.parse(raw),
+      expiry: expiry!,
+      next: next,
+    ));
   }
 
   @override
@@ -664,8 +783,11 @@ class _CountQuantityState extends State<_CountQuantity> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(_countDescription(widget.line)),
-          const SizedBox(height: 18),
+          if (_countDescription(widget.line, includeExpiry: false)
+              case final details when details.isNotEmpty) ...[
+            Text(details),
+            const SizedBox(height: 18),
+          ],
           Row(
             children: [
               IconButton.filledTonal(
@@ -698,17 +820,29 @@ class _CountQuantityState extends State<_CountQuantity> {
           ),
           if (error != null)
             Text(error!, style: const TextStyle(color: errorInk)),
+          const SizedBox(height: 18),
+          _CountExpiryField(
+            initial: widget.previous?.expiry ?? widget.line.expiry,
+            onChanged: (date) => setState(() => expiry = date),
+          ),
+          if (expiry != null &&
+              expiry != widget.line.expiry &&
+              widget.line.expiry.isNotEmpty)
+            Text(
+              'Системийн огноо · ${widget.line.expiry}',
+              style: const TextStyle(color: warningInk),
+            ),
           const SizedBox(height: 16),
           SizedBox(
             width: double.infinity,
             child: FilledButton.icon(
-              onPressed: () => save(true),
+              onPressed: expiry == null ? null : () => save(true),
               icon: const Icon(Icons.arrow_forward),
               label: const Text('Хадгалаад үргэлжлүүлэх'),
             ),
           ),
           TextButton(
-            onPressed: () => save(false),
+            onPressed: expiry == null ? null : () => save(false),
             child: Text('Хадгалаад зөрүү харах'),
           ),
         ],
@@ -726,9 +860,21 @@ class _CountHistory extends StatefulWidget {
 }
 
 class _CountHistoryState extends State<_CountHistory> {
-  Future<List<_Row>> load() async => _asMapList(
-    await widget.hub.api.counts(widget.hub.branchId, id: widget.id),
-  );
+  Future<List<_Row>> load() async {
+    final hub = widget.hub;
+    final rows = _asMapList(await hub.api.counts(hub.branchId, id: widget.id));
+    bool allowed(_Row row) => _matchesBranch(
+      row,
+      hub.branchId,
+      refs: hub.branches,
+      allowUnscoped: true,
+    );
+    if (widget.id != null && rows.any((row) => !allowed(row))) {
+      throw const FormatException('Тайлангийн салбар зөрж байна.');
+    }
+    return rows.where(allowed).toList();
+  }
+
   late Future<List<_Row>> rows = load();
 
   @override
@@ -789,7 +935,7 @@ class _CountHistoryState extends State<_CountHistory> {
               final diff =
                   num.parse('${r['counted']}') - num.parse('${r['expected']}');
               return ListTile(
-                title: Text(_joinFields([r['product'], r['detail']])),
+                title: Text(_countLineTitle(r)),
                 subtitle: Text(
                   "Систем ${r['expected']} · Тоолсон ${r['counted']} · Зөрүү ${_stockText(diff)}",
                   style: TextStyle(color: diff == 0 ? _accent : warningInk),

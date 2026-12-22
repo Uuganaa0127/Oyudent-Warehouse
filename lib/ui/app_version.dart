@@ -152,7 +152,7 @@ class _VersionDialog extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Ажлаа хадгалаад “Stop and exit” дарж хуучин хувилбарыг хаана уу. Дараа нь татсан EXE файлаа нээнэ үү.',
+                  'Ажлаа хадгалаад Warehouse цонхыг хаана уу. Дараа нь татсан EXE файлаа нээнэ үү.',
                   style: TextStyle(fontSize: 13, color: muted),
                 ),
               ],

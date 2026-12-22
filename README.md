@@ -1,25 +1,31 @@
 # Oyudent Warehouse
 
-A separate browser app for Тойм, Агуулах, Бараа, Орлого, Тооллого, Туслах утга, and Хяналт. Sign in with an existing Oyudent admin account. Both phone and desktop use the same API and branch stock as the POS. An internet connection is required.
+A Windows desktop and web app for Тойм, Агуулах, Бараа, Орлого, Тооллого, Туслах утга, and Хяналт. Sign in with an existing Oyudent admin account. Both phone and desktop use the same API and branch stock as the POS. An internet connection is required.
+
+## Windows desktop
+
+Close the previous launcher with **Stop and exit** before opening the 1.3.0 x64 EXE. It opens a resizable Windows application window with an embedded Microsoft Edge WebView2 control. Warehouse starts its own loopback service on port 8781. No browser tab is needed. Close the window and confirm to exit. Reopening the same build while it is running brings the window to the front.
+
+Install the [Microsoft WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) if the runtime is missing. The package includes the loader. Data stays under `%LOCALAPPDATA%/Oyudent/Warehouse`. The desktop profile is separate from browser storage. Finish or export any unsent browser drafts before switching. Local box requests are shared only by clients connected to the same warehouse server.
 
 ## Versions and updates
 
 The sign-in screen and navigation menu show the installed version. Select **Шинэчлэлт шалгах** to see the build number and check for a Windows download. Warehouse also checks once after sign-in. Only the public GitHub release API is queried, without the Oyudent login token or product details. A failed check leaves warehouse operations available.
 
-A published stable release needs the tag `vX.Y.Z` and the uploaded file `Oyudent-Warehouse-X.Y.Z-Windows-x64.exe` in this repository. A commit, a Git tag alone or a draft release does not trigger an update. The download starts only when selected. Save your work, use **Stop and exit**, then open the new EXE. Inbox data stays in `%LOCALAPPDATA%/Oyudent/Warehouse/data`. Keep the old EXE and back up data before changing versions. **Хувилбарын түүх** opens published releases.
+A published stable release needs the tag `vX.Y.Z` and the uploaded file `Oyudent-Warehouse-X.Y.Z-Windows-x64.exe` in this repository. A commit, a Git tag alone or a draft release does not trigger an update. The download starts only when selected. Save your work, close the app, then open the new EXE. Inbox data stays in `%LOCALAPPDATA%/Oyudent/Warehouse/data`. Keep the old EXE and back up data before changing versions. **Хувилбарын түүх** opens published releases.
 
 ### Building a versioned Windows executable
 
-Set `version: X.Y.Z+N` in `pubspec.yaml`. Increase N for every build and X.Y.Z for every new stable release. Each of the four numbers must fit in 16 bits. Flutter, the launcher and Windows file details use the same version. The following example uses Flutter 3.47.2, Go 1.27, Python 3.9+ and go-winres on the build machine. Put the Go bin directory on PATH. Use the official [Windows embeddable Python archive](https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip) as the runtime input. The packaging script verifies its checksum.
+Set `version: X.Y.Z+N` in `pubspec.yaml`. Increase N for every build and X.Y.Z for every new stable release. Each of the four numbers must fit in 16 bits. Flutter, the launcher and Windows file details use the same version. The following example uses Flutter 3.47.2, Go 1.27, Python 3.9+ and go-winres on the build machine. Put the Go bin directory on PATH. Use the official [Windows embeddable Python archive](https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip) as the runtime input. Download the [Microsoft WebView2 SDK NuGet package](https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.3650.58/microsoft.web.webview2.1.0.3650.58.nupkg) as `webview.nupkg`. The packager verifies both checksums, the COM method slots and callback IDs.
 
     go install github.com/tc-hib/go-winres@v0.3.3
     flutter pub get
     flutter test --dart-define=WAREHOUSE_INBOX=true
     flutter build web --no-web-resources-cdn --dart-define=WAREHOUSE_INBOX=true
-    python3 tools/windows/build.py python-3.14.11-embed-amd64.zip build/Oyudent-Warehouse-1.2.0-Windows-x64.exe
-    python3 tools/windows/check.py build/Oyudent-Warehouse-1.2.0-Windows-x64.exe
+    python3 tools/windows/build.py python-3.14.11-embed-amd64.zip webview.nupkg build/Oyudent-Warehouse-1.3.0-Windows-x64.exe
+    python3 tools/windows/check.py build/Oyudent-Warehouse-1.3.0-Windows-x64.exe
 
-The package check compares Windows version resources with the embedded web build and tests the bundled server on loopback. Test the control window on Windows before publishing. No step here publishes files or tags.
+The package check compares Windows version resources with the embedded web build and tests the bundled server on loopback. Before publishing, run the EXE on Windows x64. Check sign-in, maximize, minimize, restore, a second launch, CSV download and exit. Confirm the server shuts down with the window. No step here publishes files or tags.
 
 ## Run locally
 
@@ -27,8 +33,7 @@ Use Flutter with Dart 3.13.2 or a compatible later 3.x release and Python 3.9+. 
 
     flutter pub get
     flutter test --dart-define=WAREHOUSE_SERVER=true
-    python3 tools/test_warehouse_server.py
-    python3 tools/test_box_inbox.py
+    python3 -B -m unittest discover -s tools -p 'test_*.py'
     flutter build web --no-web-resources-cdn --dart-define=WAREHOUSE_SERVER=true
     python3 tools/warehouse_server.py
 
@@ -48,6 +53,10 @@ Open **Агуулах** and choose a branch. Select a warehouse name to filter s
 
 ## Invoices
 
+Choose the branch in the upper right first. **Орлого нэмэх** locks that branch and requires the printed invoice number for new receipts. After selecting a warehouse, choose **Тавиурын дугаар** from the branch location API. Changing warehouses clears the shelf. Leaving it empty receives unassigned stock. The editor displays existing shelf assignments. Move existing stock through **Агуулах**.
+
+Stock without a printed number uses a receipt ID to look up its number in that branch. A missing number stays missing. Dashboard and count CSV filenames include the branch.
+
 Use **Нэхэмжлэх** on **Тойм** or open **Орлого**. Pick **Орлогын баримт** or **Зарлагын баримт**. Search by number, company or date and click a row to see its products, quantity and lot. Incoming lines show the original received quantity when available. Use the separate edit action only to change a receipt.
 
 ## Compare Oyudent and Centech
@@ -66,13 +75,13 @@ Barcode decoding uses the bundled @zxing/library 0.21.3. Its license is in web/v
 
 ## Stock overview
 
-**Тойм** lists the selected branch's stock by row, including catalog products with no remaining stock. Tap a summary to filter by low quantity, expiry within 30 days or expired stock. A row can meet multiple conditions. The low threshold defaults to five units per row. **Шүүлт** changes the threshold, location, status and sort order. Tap a row to see its details. **CSV татах** exports only the filtered rows. **Шинэчлэх** refreshes current branch stock.
+**Тойм** lists the selected branch's stock by row, including empty products explicitly assigned to this branch. Shared catalog entries are available for registration and receiving. Tap a summary to filter by low quantity, expiry within 30 days or expired stock. A row can meet multiple conditions. The low threshold defaults to five units per row. **Шүүлт** changes the threshold, location, status and sort order. Tap a row to see its details. **CSV татах** exports only the filtered rows. **Шинэчлэх** refreshes current branch stock.
 
 **Нийт өртөг** uses the full branch's available quantities multiplied by acquisition unit cost. Missing costs are looked up in the branch's receipt details by stock or receipt, product, variant and warehouse. An ambiguous or unavailable cost is excluded and flagged. Sale prices are never substituted. The dashboard filters affect the product list only.
 
 ## Reviewing counts in Warehouse
 
-Sign in again after permission changes. Open **Тооллого хянах** in the navigation menu. Search all reports by number, branch or employee, open a pending report and check its branch, lots and differences. **Батлах** applies the differences after confirmation. **Буцаах** requires a reason and leaves stock unchanged. Both clients use the same decision API. If another reviewer has already acted, reopen the list to see the outcome.
+Sign in again after permission changes. Open **Тооллого хянах** in the navigation menu. Search reports in the selected branch by number or employee, open a pending report and check its branch, lots and differences. **Батлах** applies the differences after confirmation. **Буцаах** requires a reason and leaves stock unchanged. Both clients use the same decision API. If another reviewer has already acted, reopen the list to see the outcome.
 
 Review requires GET_API_V1_WAREHOUSE_COUNTS_REVIEW. Decisions also require POST_API_V1_WAREHOUSE_COUNTS_DECISION. SUPER_ADMIN can perform both.
 
@@ -80,7 +89,9 @@ Review requires GET_API_V1_WAREHOUSE_COUNTS_REVIEW. Decisions also require POST_
 
 Choose **Тооллого** in navigation or **Тоолох** on the dashboard after signing in. Select a location and search or scan a code. A unique match opens the quantity entry on scan or Enter. Choose the correct lot when there are several matches. Enter the physical count, including zero for an empty shelf. Press Enter or **Хадгалаад үргэлжлүүлэх** for the next item. Check **Зөрүү хянах** to compare the count with the branch stock snapshot.
 
-Browser drafts are separate for each user and branch. Reopening a count after refreshing live stock discards changed rows for recounting. **Тооллого CSV татах** exports the current draft. **Батлуулахаар илгээх** sends the report to admin-back. Only confirmed submissions clear the draft. Use **Миний тооллогууд** to see status and rejection reasons. Virtual zero-stock rows without a receipt are excluded. Use receiving to establish a new lot.
+Confirm or change **Дуусах огноо** in the count dialog. The original date and counted date are preserved separately in draft review and CSV. A nonempty counted date is sent as `expiration_date` to `/warehouse/counts`. The server must store and return it for submitted history. Counting does not directly edit a receipt.
+
+Drafts are separate for each user and branch. Reopening a count after refreshing live stock discards changed rows for recounting. **Тооллого CSV татах** exports the current draft. **Батлуулахаар илгээх** sends the report to admin-back. Only confirmed submissions clear the draft. Use **Миний тооллогууд** to see status and rejection reasons. Virtual zero-stock rows without a receipt are excluded. Use receiving to establish a new lot.
 
 Deploy admin-back first, then Admin and Warehouse. The backend installs `inventory_count` with the shelf schema. Admin → Агуулах → Тооллогын тайлан (`/inventory-counts`) uses GET `/warehouse/counts/review`. Grant POST_API_V1_WAREHOUSE_COUNTS_DECISION only to designated approvers. SUPER_ADMIN already has access. The decision endpoint applies all lot differences together through the existing ledger. Rejection requires a reason and leaves stock unchanged. If balances changed, return the report and recount after refreshing. For a whole lot, increases go to unassigned stock and reductions follow shelf code order. For a specific shelf use Тавиурын тооллого instead.
 
@@ -88,7 +99,7 @@ Deploy admin-back first, then Admin and Warehouse. The backend installs `invento
 
 1. Open **Тооллого → Барааны хүсэлт** or use the missing product action after a search. Attach one to four photos of a single product and variant, up to 20 MB each. Include the front and a clear label. LOT is optional.
 2. Tap **Админд илгээх**. The server verifies your account and branch, saves the pictures and returns a request number. A failed send keeps the form available for retry. The app tries to read barcodes locally. When Kimi is enabled, the worker sends the pictures to Kimi and fills the draft in the background. Values entered by the counter take priority.
-3. Signed-in admins receive a badge and in-app alert. The bell checks every 15 seconds across authorized branches. Tap **Маягт бэлэн** to open the photos and prefilled registration form. When recognition is unavailable, the photos and entered details remain available for manual review or **AI-аар унших**.
+3. Signed-in admins receive a badge and in-app alert. The bell checks every 15 seconds for the current branch. Tap **Маягт бэлэн** to open the photos and prefilled registration form. When recognition is unavailable, the photos and entered details remain available for manual review or **AI-аар унших**.
 4. Check the product, barcode, category and manufacturer. Select **Бараа хадгалах** to register. LOT and expiry remain in the request for receiving. If registration is interrupted, verify the actual catalogue before closing or reopening a claimed request. Other authorized admins can resolve an abandoned claim after 30 minutes.
 
 ### Shared inbox setup
@@ -102,7 +113,7 @@ For a static site, share photos or the JPG manually. The recipient can open **Б
 
 ## Warehouse controls
 
-Under **Хяналт**, choose **Тавиурын тооллого** to record a shelf count in the Oyudent API. **Барааны хөдөлгөөн** displays up to 200 recent shelf changes and counts. Use **Тавиурын байршил** to manage locations and print QR codes, **Хугацааны хяналт** to check expiry dates and **Цувралын мөрдөлт** to trace a lot across authorized branches and delivered orders.
+Under **Хяналт**, choose **Тавиурын тооллого** to record a shelf count in the Oyudent API. **Барааны хөдөлгөөн** displays up to 200 recent shelf changes and counts. Use **Тавиурын байршил** to manage locations and print QR codes, **Хугацааны хяналт** to check expiry dates and **Цувралын мөрдөлт** to trace a lot through the selected branch and its delivered orders.
 
 The **Тооллого** page also links to **Тавиурын тооллого**. This action opens the shelf workflow. It does not send existing draft rows. A shelf count uses the exact stock ID, location and expected quantity from the live shelf list. Submitting a shelf count sends a single-line report for approval. Approval adjusts that shelf and the lot total together.
 

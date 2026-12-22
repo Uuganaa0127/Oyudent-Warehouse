@@ -149,6 +149,12 @@ def run(path):
 def handle(path, user, uid, branches, method, query, data):
     global KEY
     admin = is_admin(user)
+    if "branch_id" in query:
+        query = dict(query)
+        selected = query.pop("branch_id")
+        if len(selected) != 1 or selected[0] not in branches:
+            raise PermissionError()
+        branches = {selected[0]}
     if method == "POST" and not isinstance(data, dict):
         raise ValueError()
     action = data.get("action") if method == "POST" else None

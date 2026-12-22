@@ -157,6 +157,11 @@ void main() {
           await t.pumpAndSettle();
           await tap('Тоолох');
           expect(find.text('0 / 1 тоолсон'), findsOneWidget);
+          expect(find.textContaining('Нэхэмжлэх № CT-001'), findsOneWidget);
+          expect(
+            find.textContaining('Дуусах огноо · 2027-02-28'),
+            findsOneWidget,
+          );
           await t.enterText(find.byType(TextField), '8901');
           await t.pumpAndSettle();
           await t.testTextInput.receiveAction(TextInputAction.search);
@@ -166,22 +171,59 @@ void main() {
           await t.tap(find.byTooltip('Нэгээр нэмэх'));
           await t.tap(find.byTooltip('Нэгээр хасах'));
           await t.pumpAndSettle();
+          final dateField = find.widgetWithText(TextField, 'Дуусах огноо');
+          expect(t.widget<TextField>(dateField).controller!.text, '2027-02-28');
+          await t.tap(find.byTooltip('Дуусах огноо сонгох'));
+          await t.pumpAndSettle();
+          expect(find.byType(DatePickerDialog), findsOneWidget);
+          await tap('Cancel');
+          await t.enterText(dateField, '2027-02-29');
+          await t.pumpAndSettle();
+          expect(
+            t.widget<TextField>(dateField).decoration!.errorText,
+            isNotNull,
+          );
+          await tap('Хадгалаад үргэлжлүүлэх');
+          expect(dateField, findsOneWidget);
+          await t.enterText(dateField, '2028-2-29');
+          await t.pumpAndSettle();
           await tap('Хадгалаад үргэлжлүүлэх');
           expect(find.text('1 / 1 тоолсон'), findsOneWidget);
+          expect(
+            find.textContaining('Дуусах огноо · 2028-02-29'),
+            findsOneWidget,
+          );
+          await t.pageBack();
+          await t.pumpAndSettle();
+          await tap('Тоолох');
           await tap('Зөрүү хянах');
           expect(find.textContaining('Тоолсон 0 · Зөрүү -7'), findsOneWidget);
+          expect(
+            find.textContaining('Системийн огноо · 2027-02-28'),
+            findsOneWidget,
+          );
+          await tap('Засах');
+          expect(t.widget<TextField>(dateField).controller!.text, '2028-02-29');
+          await tap('Хадгалаад зөрүү харах');
           await tap('Тооллого CSV татах');
           expect(picker.csv, contains('LOT-7'));
+          expect(picker.csv, contains('CT-001'));
+          expect(picker.csv, contains('"2027-02-28","2028-02-29"'));
           expect(picker.csv, contains('Tester'));
           {
             await tap('Батлуулахаар илгээх');
             expect(submitted.single['stock_id'], 'lot-7');
             expect(submitted.single['counted'], 0);
             expect(submitted.single['expected'], 7);
+            expect(submitted.single['expiration_date'], '2028-02-29');
             await t.tap(find.byTooltip('Миний тооллогууд'));
             await t.pumpAndSettle();
             await tap('Centech · #4');
             expect(find.textContaining('Тоолсон 0 · Зөрүү -7'), findsOneWidget);
+            expect(
+              find.textContaining('Дуусах огноо · 2028-02-29'),
+              findsOneWidget,
+            );
           }
           expect(t.takeException(), isNull);
         },
@@ -222,6 +264,8 @@ void main() {
                     'barcode': '8901',
                     'quantity': 7,
                     'lot_no': 'LOT-7',
+                    'invoice_number': 'CT-001',
+                    'expiration_date': '2027-02-28T00:00:00Z',
                     'warehouse_name': 'Shelf A',
                   },
                   {
@@ -241,6 +285,101 @@ void main() {
       );
     },
   );
+  testWidgets('Count review rejects other branches in both headers and lines', (
+    t,
+  ) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(1280, 860);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    Future<void> tap(String label) async {
+      await t.tap(find.text(label).last);
+      await t.pumpAndSettle();
+    }
+
+    await http.runWithClient(
+      () async {
+        await t.pumpWidget(
+          const MaterialApp(
+            home: WarehouseHome(
+              token: 'test',
+              userName: 'Reviewer',
+              countAccess: CountAccess.decide,
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+        await tap('Тооллого хянах');
+        expect(find.textContaining('Wrong branch'), findsNothing);
+        expect(find.textContaining('Unknown branch'), findsNothing);
+        await tap('#1 · Centech · 1 мөр');
+        expect(find.textContaining('Дуусах огноо · 2030-03'), findsOneWidget);
+        expect(find.text('Батлах'), findsOneWidget);
+        await t.pageBack();
+        await t.pumpAndSettle();
+        await tap('#2 · Centech · 1 мөр');
+        expect(
+          find.textContaining('Тайлангийн салбар эсвэл дугаар зөрж байна.'),
+          findsOneWidget,
+        );
+        expect(find.text('Батлах'), findsNothing);
+        expect(find.text('Буцаах'), findsNothing);
+        expect(t.takeException(), isNull);
+      },
+      () => MockClient((req) async {
+        expect(req.method, 'GET');
+        final rows = <Map<String, dynamic>>[];
+        if (req.url.path.endsWith('/branch/ref')) {
+          rows.addAll([
+            {'id': 2, 'name': 'Centech'},
+            {'id': 1, 'name': 'Oyudent'},
+          ]);
+        }
+        if (req.url.path.endsWith('/warehouse/counts/review')) {
+          expect(req.url.queryParameters['branch_id'], '2');
+          final id = req.url.queryParameters['id'];
+          if (id == null) {
+            const header = {
+              'n': 1,
+              'status': 'pending',
+              'branch': 'Centech',
+              'author': 'Right branch',
+            };
+            rows.addAll([
+              {...header, 'id': 1, 'branch_id': 2},
+              {...header, 'id': 2},
+              {...header, 'id': 3, 'branch_id': 1, 'author': 'Wrong branch ID'},
+              {
+                ...header,
+                'id': 4,
+                'branch': 'Oyudent',
+                'author': 'Wrong branch name',
+              },
+              {...header, 'id': 5, 'branch': null, 'author': 'Unknown branch'},
+              {
+                ...header,
+                'id': 6,
+                'branch_id': 2,
+                'branch': 'Oyudent',
+                'author': 'Wrong branch label',
+              },
+            ]);
+          } else {
+            rows.add({
+              'branch_id': id == '1' ? 2 : 1,
+              'product': 'Resin',
+              'expiration_date': '2030-03',
+              'expected': 3,
+              'counted': 4,
+              'delta': 1,
+              'balance': 3,
+            });
+          }
+        }
+        return http.Response(jsonEncode({'data': rows}), 200);
+      }),
+    );
+  });
   for (final scenario in [
     if (!OyudentApi.inboxEnabled) 'counter',
     'photo',
@@ -471,12 +610,16 @@ void main() {
               find.widgetWithText(TextField, 'Лотын дугаар (заавал биш)'),
               'L-002',
             );
+            await t.enterText(
+              find.widgetWithText(TextField, 'Дуусах огноо'),
+              '2028-8',
+            );
             await t.pumpAndSettle();
             await tap('Админд илгээх');
             expect(find.text('Админд илгээсэн · #13'), findsOneWidget);
             expect(submitted!['branch'], '1');
             expect(submitted!['photos'], hasLength(2));
-            expect(submitted!['fields'], {'lot': 'L-002'});
+            expect(submitted!['fields'], {'lot': 'L-002', 'expiry': '2028-08'});
             expect(submitted!['nonce'], hasLength(32));
             await signIn('admin');
             expect(find.byTooltip('Барааны хүсэлтүүд'), findsOneWidget);

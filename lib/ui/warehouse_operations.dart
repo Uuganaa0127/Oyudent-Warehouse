@@ -30,6 +30,7 @@ class _OperationsHub extends StatelessWidget {
         builder: (_) => ShelfPage(
           api: api,
           branch: branchId,
+          branches: branches,
           count: count,
           history: history,
         ),

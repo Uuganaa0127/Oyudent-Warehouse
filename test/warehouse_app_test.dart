@@ -33,6 +33,9 @@ void main() {
           await tester.tap(find.text('Centech').last);
           await tester.pumpAndSettle();
           expect(requestedBranches, ['1', '2']);
+          expect(find.text('Composite'), findsNothing);
+          expect(find.text('Centech stock'), findsOneWidget);
+          expect(find.text('Global reference'), findsNothing);
           await tester.tap(find.text('Орлого').last);
           await tester.pumpAndSettle();
           expect(find.text('Орлого нэмэх'), findsWidgets);
@@ -54,7 +57,17 @@ void main() {
         },
         () => MockClient((req) async {
           expect(req.headers['Authorization'], 'Bearer fixture');
-          List<Object> data = [];
+          Object data = [];
+          if (req.url.path.endsWith('/warehouse/locations')) {
+            expect(req.url.queryParameters['branch_id'], '2');
+            data = {
+              'warehouses': [
+                {'id': 'w', 'name': 'Main'},
+              ],
+              'locations': [],
+              'rows': [],
+            };
+          }
           if (req.url.path.endsWith('/branch/ref') ||
               req.url.path.endsWith('/branch/list'))
             data = [
@@ -63,7 +76,9 @@ void main() {
             ];
           if (req.url.path.endsWith('/product/list'))
             data = [
-              {'id': 3, 'name': 'Composite'},
+              {'id': 3, 'name': 'Composite', 'branch_id': 1},
+              {'id': 4, 'name': 'Centech stock', 'branch_id': 2},
+              {'id': 5, 'name': 'Global reference'},
             ];
           if (req.url.path.endsWith('/get-available-stocks'))
             requestedBranches.add(req.url.queryParameters['branch_id']);

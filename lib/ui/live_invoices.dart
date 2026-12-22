@@ -13,39 +13,156 @@ String _invoiceDate(_Row row) =>
         .toString()
         .split('T')
         .first;
-String _invoiceTitle(_Row row) =>
-    (row['invoice_number'] ?? row['id'] ?? 'Нэхэмжлэх').toString();
+
+// The database ID is used for lookups only. A blank heading can still
+// have a printed number in its embedded invoice or an alternate API field.
+String _invoiceNumber(Map row) {
+  const keys = [
+    'invoice_number',
+    'invoiceNumber',
+    'invoice_no',
+    'invoiceNo',
+    'in_invoice_number',
+    'inInvoiceNumber',
+    'in_invoice_no',
+    'inInvoiceNo',
+    'out_invoice_number',
+    'outInvoiceNumber',
+    'out_invoice_no',
+    'outInvoiceNo',
+  ];
+  String read(Map source, List<String> fields) {
+    for (final key in fields) {
+      final value = source[key];
+      if (value is! String && value is! num) continue;
+      final text = value.toString().trim();
+      if (text.isNotEmpty && text.toLowerCase() != 'null') return text;
+    }
+    return '';
+  }
+
+  final direct = read(row, keys);
+  if (direct.isNotEmpty) return direct;
+  for (final key in const [
+    'invoice',
+    'in_invoice',
+    'inInvoice',
+    'out_invoice',
+    'outInvoice',
+    'order',
+  ]) {
+    final doc = row[key];
+    if (doc is! Map) continue;
+    final number = read(
+      doc,
+      key == 'order' ? keys : const [...keys, 'number', 'no'],
+    );
+    if (number.isNotEmpty) return number;
+  }
+  return '';
+}
+
+const _noInvoiceNumber = 'Нэхэмжлэхийн дугаар байхгүй';
+String _invoiceTitle(Map row) {
+  final number = _invoiceNumber(row);
+  return number.isEmpty ? _noInvoiceNumber : number;
+}
+
 String _joinFields(Iterable<Object?> fields) => fields
     .where((v) => v != null && v.toString().trim().isNotEmpty)
     .join(' · ');
-bool _atBranch(_Row row, String branch) =>
-    row['branch_id'] == null || row['branch_id'].toString() == branch;
+bool _atBranch(_Row row, String branch, {Iterable<_Row> refs = const []}) =>
+    _matchesBranch(row, branch, refs: refs);
+
+// Order items can inherit a verified parent branch. A flat stock-detail
+// result needs its own branch or an explicit link to the requested receipt.
+bool _lineBelongsToInvoice(
+  _Row row,
+  String branch,
+  String id, {
+  required Iterable<_Row> refs,
+  required bool outgoing,
+}) {
+  final keys = outgoing
+      ? const ['order_id', 'orderId', 'out_invoice_id', 'outInvoiceId']
+      : const ['in_invoice_id', 'inInvoiceId', 'invoice_id', 'invoiceId'];
+  final docs = outgoing
+      ? const ['order', 'out_invoice', 'outInvoice']
+      : const ['invoice', 'in_invoice', 'inInvoice'];
+  final ids = [
+    for (final key in keys) row[key],
+    for (final key in docs)
+      if (row[key] is Map) row[key]['id'],
+  ];
+  bool linked = false;
+  for (final value in ids) {
+    final ref = value?.toString().trim() ?? '';
+    if (ref.isEmpty) continue;
+    if (ref != id) return false;
+    linked = true;
+  }
+  return _matchesBranch(
+    row,
+    branch,
+    allowUnscoped: outgoing || linked,
+    refs: refs,
+  );
+}
+
+Future<_Row> _orderAtBranch(
+  OyudentApi api,
+  String branch,
+  String id, {
+  Iterable<_Row> refs = const [],
+}) async {
+  final order = await api.orderDetails(id, branch: branch);
+  final ids = [
+    order['id'],
+    order['order_id'],
+    order['orderId'],
+  ].whereType<Object>();
+  if (!_atBranch(order, branch, refs: refs) ||
+      ids.any((key) => key.toString() != id)) {
+    throw const FormatException('Баримтын мэдээлэл зөрүүтэй байна.');
+  }
+  final number = _invoiceNumber(order);
+  return {
+    ...order,
+    'items': [
+      for (final item in _asMapList(order['items']))
+        if (_lineBelongsToInvoice(item, branch, id, outgoing: true, refs: refs))
+          if (number.isEmpty) item else {...item, 'invoice_number': number},
+    ],
+  };
+}
 
 Future<List<_Row>> _invoiceLines(
   OyudentApi api,
   String branch,
   String id, {
   bool outgoing = false,
+  Iterable<_Row> refs = const [],
 }) async {
-  if (id.isEmpty) throw const FormatException('Баримтын дугаар дутуу.');
+  if (branch.trim().isEmpty || id.trim().isEmpty || id == 'null') {
+    throw const FormatException('Салбар эсвэл баримтын мэдээлэл дутуу.');
+  }
+
   if (outgoing) {
-    final order = await api.orderDetails(id);
-    if (!_atBranch(order, branch) ||
-        (order['id'] != null && '${order['id']}' != id)) {
-      throw const FormatException('Баримтын мэдээлэл зөрүүтэй байна.');
-    }
-    return _asMapList(order['items'])
-        .where((r) => r['order_id'] == null || '${r['order_id']}' == id)
-        .toList();
+    final order = await _orderAtBranch(api, branch, id, refs: refs);
+    return _asMapList(order['items']);
   }
   final data = await api.get(
-    '/in-invoice/stock-detail/list?no_paginate=1&in_invoice_id=${Uri.encodeQueryComponent(id)}',
+    '/in-invoice/stock-detail/list?no_paginate=1&in_invoice_id=${Uri.encodeQueryComponent(id)}&branch_id=${Uri.encodeQueryComponent(branch)}',
   );
   return _asMapList(data)
       .where(
-        (r) =>
-            _atBranch(r, branch) &&
-            (r['in_invoice_id'] == null || '${r['in_invoice_id']}' == id),
+        (item) => _lineBelongsToInvoice(
+          item,
+          branch,
+          id,
+          outgoing: false,
+          refs: refs,
+        ),
       )
       .toList();
 }
@@ -76,8 +193,9 @@ class _Valuation {
 Future<_Valuation> _stockValue(
   OyudentApi api,
   String branch,
-  List<_Row> rows,
-) async {
+  List<_Row> rows, {
+  Iterable<_Row> refs = const [],
+}) async {
   final result = _Valuation();
   final need = <_Row>[];
   for (final row in rows) {
@@ -102,7 +220,7 @@ Future<_Valuation> _stockValue(
       '/in-invoice/stock-detail/list?no_paginate=1&branch_id=${Uri.encodeQueryComponent(branch)}',
     );
     for (final r in _asMapList(data)) {
-      if (!_atBranch(r, branch)) continue;
+      if (!_atBranch(r, branch, refs: refs)) continue;
       if (r['id'] != null) (byId['${r['id']}'] ??= []).add(r);
       if ((_orderInvoiceId(r) ?? '').toString().isNotEmpty)
         (byReceipt[key(r)] ??= []).add(r);
@@ -154,17 +272,24 @@ class _CostBanner extends StatefulWidget {
     required this.branch,
     required this.rows,
     required this.onInvoices,
+    this.refs = const [],
   });
   final OyudentApi api;
   final String branch;
   final List<_Row> rows;
+  final Iterable<_Row> refs;
   final VoidCallback onInvoices;
   @override
   State<_CostBanner> createState() => _CostBannerState();
 }
 
 class _CostBannerState extends State<_CostBanner> {
-  late final value = _stockValue(widget.api, widget.branch, widget.rows);
+  late final value = _stockValue(
+    widget.api,
+    widget.branch,
+    widget.rows,
+    refs: widget.refs,
+  );
   @override
   Widget build(BuildContext context) => FutureBuilder<_Valuation>(
     future: value,
@@ -252,7 +377,22 @@ class _InvoiceProductsState extends State<_InvoiceProducts> {
       _amount(row['gross_line_after'] ?? row['gross_line_total']);
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.title)),
+    appBar: AppBar(
+      title: widget.title != _noInvoiceNumber
+          ? Text(widget.title)
+          : FutureBuilder<List<_Row>>(
+              future: future,
+              builder: (_, snapshot) {
+                final numbers = (snapshot.data ?? const <_Row>[])
+                    .map(_invoiceNumber)
+                    .where((value) => value.isNotEmpty)
+                    .toSet();
+                return Text(
+                  numbers.length == 1 ? numbers.single : widget.title,
+                );
+              },
+            ),
+    ),
     body: SafeArea(
       child: Center(
         child: ConstrainedBox(

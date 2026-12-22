@@ -28,28 +28,64 @@ String _reviewDate(dynamic v) =>
     DateTime.tryParse('$v')?.toLocal().toString().substring(0, 16) ?? '';
 String _reviewError(Object e) => e.toString().replaceFirst('Exception: ', '');
 
+String _countLineTitle(_Row r) {
+  final expiry = _lotExpiry(r);
+  final invoice = _invoiceNumber(r);
+  return _joinFields([
+    r['product'],
+    r['detail'],
+    if (invoice.isNotEmpty) 'Нэхэмжлэх № $invoice',
+    if (expiry.isNotEmpty) _expiryCaption(expiry),
+  ]);
+}
+
 class _CountReview extends StatefulWidget {
   const _CountReview({
     required this.api,
+    required this.branch,
+    required this.branchName,
+    required this.refs,
     required this.canDecide,
     required this.onChanged,
   });
   final OyudentApi api;
+  final String branch, branchName;
+  final List<_Row> refs;
   final bool canDecide;
   final VoidCallback onChanged;
+
+  bool includes(_Row row) => _matchesBranch(row, branch, refs: refs);
+
+  Future<List<_Row>> fetch({String? id}) async {
+    final uri = Uri(
+      path: _reviewPath,
+      queryParameters: {'branch_id': branch, if (id != null) 'id': id},
+    );
+    final data = _asMapList(await api.get(uri.toString()));
+    if (id == null) return data.where(includes).toList();
+    // Detail rows can inherit the branch of their verified report.
+    if (data.any(
+      (r) =>
+          !_matchesBranch(r, branch, refs: refs, allowUnscoped: true) ||
+          (r['report_id'] != null && r['report_id'].toString() != id),
+    )) {
+      throw Exception('Тайлангийн салбар эсвэл дугаар зөрж байна.');
+    }
+    return data;
+  }
+
   @override
   State<_CountReview> createState() => _CountReviewState();
 }
 
 class _CountReviewState extends State<_CountReview> {
   String status = 'pending', query = '';
-  late Future<List<_Row>> reports = load();
-  Future<List<_Row>> load() async =>
-      _asMapList(await widget.api.get(_reviewPath));
+  late Future<List<_Row>> reports = widget.fetch();
   void reload() => setState(() {
-    reports = load();
+    reports = widget.fetch();
   });
   Future<void> open(_Row report) async {
+    if (!widget.includes(report) || report['id'] == null) return;
     await Navigator.push<void>(
       context,
       MaterialPageRoute(
@@ -80,9 +116,9 @@ class _CountReviewState extends State<_CountReview> {
             child: Column(
               children: [
                 TextField(
-                  decoration: const InputDecoration(
-                    labelText: 'Дугаар, салбар, ажилтан',
-                    prefixIcon: Icon(Icons.search),
+                  decoration: InputDecoration(
+                    labelText: '${widget.branchName} · Дугаар, ажилтан',
+                    prefixIcon: const Icon(Icons.search),
                   ),
                   onChanged: (s) =>
                       setState(() => query = s.trim().toLowerCase()),
@@ -113,7 +149,7 @@ class _CountReviewState extends State<_CountReview> {
                                 r['status'] == status &&
                                 [
                                   r['id'],
-                                  r['branch'],
+                                  widget.branchName,
                                   r['author'],
                                   r['reviewer'],
                                 ].join(' ').toLowerCase().contains(query),
@@ -128,7 +164,7 @@ class _CountReviewState extends State<_CountReview> {
                           final r = rows[i];
                           return ListTile(
                             title: Text(
-                              "#${r['id']} · ${r['branch']} · ${r['n']} мөр",
+                              "#${r['id']} · ${widget.branchName} · ${r['n']} мөр",
                             ),
                             subtitle: Text(
                               "${r['author']} · ${_reviewDate(r['saved'])}",
@@ -162,19 +198,17 @@ class _ReviewLinesState extends State<_ReviewLines> {
   bool saving = false, changedOnly = false;
   String error = '';
   _Row get report => widget.report;
-  late final lines = widget.parent.api
-      .get('$_reviewPath?id=${report['id']}')
-      .then((r) => _asMapList(r));
+  late final lines = widget.parent.fetch(id: '${report['id']}');
   num delta(_Row r) => num.parse("${r['delta']}");
   Future<void> decide(bool approve, String summary) async {
-    if (saving) return;
+    if (saving || !widget.parent.includes(report)) return;
     String note = '';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, refresh) => AlertDialog(
           scrollable: true,
-          title: Text("Тайлан #${report['id']} · ${report['branch']}"),
+          title: Text("Тайлан #${report['id']} · ${widget.parent.branchName}"),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -213,7 +247,7 @@ class _ReviewLinesState extends State<_ReviewLines> {
     });
     try {
       final result = await widget.parent.api.post(
-        '/warehouse/counts/decision',
+        '/warehouse/counts/decision?branch_id=${Uri.encodeQueryComponent(widget.parent.branch)}',
         {
           'id': report['id'],
           'action': approve ? 'approved' : 'rejected',
@@ -240,7 +274,9 @@ class _ReviewLinesState extends State<_ReviewLines> {
   Widget build(BuildContext context) => PopScope(
     canPop: !saving,
     child: Scaffold(
-      appBar: AppBar(title: Text("#${report['id']} · ${report['branch']}")),
+      appBar: AppBar(
+        title: Text("#${report['id']} · ${widget.parent.branchName}"),
+      ),
       body: SafeArea(
         child: FutureBuilder<List<_Row>>(
           future: lines,
@@ -310,9 +346,7 @@ class _ReviewLinesState extends State<_ReviewLines> {
                           final d = delta(r);
                           return Card(
                             child: ListTile(
-                              title: Text(
-                                _joinFields([r['product'], r['detail']]),
-                              ),
+                              title: Text(_countLineTitle(r)),
                               subtitle: Text(
                                 "Систем ${r['expected']} · Тоолсон ${r['counted']} · Зөрүү ${d > 0 ? '+' : ''}${_stockText(d)}\nЛотын үлдэгдэл ${r['balance']} → ${_stockText(num.parse('${r['balance']}') + d)} · ${_reviewDate(r['at'])}",
                               ),

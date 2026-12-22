@@ -1,5 +1,6 @@
 """Build one Windows x64 EXE from a Flutter web release and official embedded CPython."""
 import argparse
+import ast
 import hashlib
 import json
 import os
@@ -16,6 +17,29 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 # python-3.14.11-embed-amd64.zip, published at python.org/downloads/release/python-31411/
 RUNTIME_HASH = "52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964"
+
+
+# Microsoft.Web.WebView2 1.0.3650.58 from NuGet.
+WEBVIEW_HASH = "911a472128c82ac8baa0c486c23342cc9dd6e7dc50d754e676726642ca065c60"
+
+
+def check_sdk(sdk):
+    # Derive the actual ABI layout from the header distributed with the loader.
+    header = sdk.read("build/native/include/WebView2.h").decode("utf-8-sig")
+    module = ast.parse((HERE/"desktop.py").read_text(encoding="utf-8"))
+    definitions = {node.targets[0].id: ast.literal_eval(node.value)
+                   for node in module.body if isinstance(node, ast.Assign)
+                   and node.targets[0].id in {"SLOTS","HANDLERS"}}
+    for interface, slots in definitions["SLOTS"].items():
+        vtable = header.split("typedef struct "+interface+"Vtbl",1)[1].split("END_INTERFACE",1)[0]
+        names = re.findall(r"DECLSPEC_XFGVIRT\(\w+, (\w+)\)", vtable)
+        for method, slot in slots.items():
+            if names[slot] != method:
+                raise ValueError("Unexpected WebView2 ABI for "+method)
+    for handler, guid in definitions["HANDLERS"].items():
+        if not re.search(r'MIDL_INTERFACE\("'+guid+r'"\)\s+'+handler+r'\s+: public IUnknown',header):
+            raise ValueError("Unexpected WebView2 interface ID for "+handler)
+    return sdk.read("build/native/x64/WebView2Loader.dll")
 
 
 def icon():
@@ -43,7 +67,9 @@ def icon():
     return header+data
 
 
-def build(runtime, output):
+def build(runtime, webview, output):
+    if hashlib.sha256(webview.read_bytes()).hexdigest()!=WEBVIEW_HASH:
+        raise ValueError("Unexpected WebView2 SDK archive")
     if hashlib.sha256(runtime.read_bytes()).hexdigest()!=RUNTIME_HASH:
         raise ValueError("Unexpected Windows Python distribution")
     web = ROOT/"build/web"
@@ -51,7 +77,7 @@ def build(runtime, output):
     # Refuse to distribute a stale web build or a file the in-app checker cannot find.
     source = ROOT/"pubspec.yaml"
     match = re.search(r"^version: ([0-9]+\.[0-9]+\.[0-9]+)\+([0-9]+)$",
-                      source.read_text(), re.MULTILINE)
+                      source.read_text(encoding="utf-8"), re.MULTILINE)
     if not match or match.groups() != (version["version"],version["build_number"]) or (
             web/"assets/pubspec.yaml").read_bytes() != source.read_bytes():
         raise ValueError("Version mismatch. Rebuild Flutter web before packaging.")
@@ -76,6 +102,10 @@ def build(runtime, output):
                 for name in py.namelist():
                     if not py.getinfo(name).is_dir():
                         put("tools/"+name,py.read(name))
+            with zipfile.ZipFile(webview) as sdk:
+                put("tools/WebView2Loader.dll",check_sdk(sdk))
+                for name in ("LICENSE.txt","NOTICE.txt"):
+                    put("tools/WebView2-"+name,sdk.read(name))
             for source in (HERE/"desktop.py",HERE.parent/"warehouse_server.py",HERE.parent/"box_inbox.py",ico):
                 put("tools/"+source.name,source.read_bytes())
             for asset in sorted(web.rglob("*")):
@@ -99,6 +129,7 @@ def build(runtime, output):
 if __name__ == "__main__":
     args=argparse.ArgumentParser(description=__doc__)
     args.add_argument("runtime",type=Path)
+    args.add_argument("webview",type=Path)
     args.add_argument("output",type=Path)
     options=args.parse_args()
-    build(options.runtime,options.output.resolve())
+    build(options.runtime,options.webview,options.output.resolve())
