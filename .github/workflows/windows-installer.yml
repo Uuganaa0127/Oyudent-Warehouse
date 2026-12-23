@@ -1,0 +1,68 @@
+name: Warehouse Windows installer
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  installer:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - name: Prepare Flutter and Windows tools
+        run: |
+          $sdk = Join-Path $env:RUNNER_TEMP flutter
+          git clone --quiet --depth 1 --branch 3.47.2 https://github.com/flutter/flutter.git $sdk
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "$sdk\bin" >> $env:GITHUB_PATH
+          go install github.com/tc-hib/go-winres@v0.3.3
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "$(go env GOPATH)\bin" >> $env:GITHUB_PATH
+          if (!(Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --version=6.6.1 --yes --no-progress
+            if ($LASTEXITCODE -notin @(0,3010)) { exit $LASTEXITCODE }
+          }
+      - name: Build Warehouse
+        run: |
+          flutter pub get --enforce-lockfile
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          flutter build web --no-pub --no-web-resources-cdn --dart-define=WAREHOUSE_INBOX=true --dart-define=WAREHOUSE_PC=true
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $v = (Get-Content build/web/version.json -Raw | ConvertFrom-Json).version
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid version' }
+          "VERSION=$v" >> $env:GITHUB_ENV
+          Invoke-WebRequest https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip -OutFile runtime.zip
+          Invoke-WebRequest https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.3650.58/microsoft.web.webview2.1.0.3650.58.nupkg -OutFile webview.nupkg
+          Invoke-WebRequest https://nodejs.org/dist/v24.24.0/node-v24.24.0-win-x64.zip -OutFile node.zip
+          python tools/windows/build.py runtime.zip webview.nupkg node.zip "build/Oyudent-Warehouse-$v-Windows-x64.exe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tools/windows/check.py "build/Oyudent-Warehouse-$v-Windows-x64.exe"
+      - name: Compile and test per-user installation
+        run: |
+          python -c "from tools.windows.build import icon, Path; Path('build/warehouse.ico').write_bytes(icon())"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSION" tools/windows/setup.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $installer = (Get-ChildItem build/installers/*-Setup-x64.exe).FullName
+          $dest = Join-Path $env:RUNNER_TEMP 'Warehouse Installed'
+          $p = Start-Process $installer -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$dest`"" -PassThru -Wait
+          if ($p.ExitCode) { throw "Setup failed with code $($p.ExitCode)" }
+          $expected = (Get-FileHash "build/Oyudent-Warehouse-$env:VERSION-Windows-x64.exe").Hash
+          if ((Get-FileHash "$dest\Oyudent-Warehouse.exe").Hash -ne $expected) { throw 'Installed file differs' }
+          $uninstall = Start-Process "$dest\unins000.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -PassThru -Wait
+          if ($uninstall.ExitCode -or (Test-Path "$dest\Oyudent-Warehouse.exe")) { throw 'Uninstall failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Oyudent-Warehouse-${{ env.VERSION }}-Setup-x64
+          path: build/installers/*-Setup-x64.exe
+          if-no-files-found: error

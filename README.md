@@ -19,6 +19,8 @@ A Windows desktop and web app for Тойм, Агуулах, Бараа, Орло
 
 ## Windows desktop
 
+For a normal per-user installation, close Warehouse and run **Oyudent-Warehouse-1.7.3-Setup-x64.exe**. Setup adds a Start menu entry and offers a desktop shortcut. Updates replace the installed program. Your data stays in the separate Warehouse data directory. The Windows installer workflow builds and verifies the portable program, installs it, compares file hashes, tests uninstallation and uploads the setup EXE on pushes to main.
+
 Close the previous launcher with **Stop and exit** before opening the 1.7.3 x64 EXE. It opens a resizable Windows application window with an embedded Microsoft Edge WebView2 control. Warehouse starts its own loopback service on port 8781. No browser tab is needed. Close the window and confirm to exit. Reopening the same build while it is running brings the window to the front.
 
 Install the [Microsoft WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) if the runtime is missing. The package includes the loader. Data stays under `%LOCALAPPDATA%/Oyudent/Warehouse`. The desktop profile is separate from browser storage. Finish or export any unsent browser drafts before switching. Local box requests are shared only by clients connected to the same warehouse server.
