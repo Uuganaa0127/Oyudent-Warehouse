@@ -253,8 +253,14 @@ class _ReceiptIndex {
     final existing = _invoiceNumber(row);
     if (existing.isNotEmpty && printed != null && existing != printed)
       return row;
+    final expiry = matches
+        .map(_lotExpiry)
+        .where((date) => date.isNotEmpty)
+        .toSet()
+        .singleOrNull;
     return {
       ...row,
+      if (_lotExpiry(row).isEmpty && expiry != null) 'expiration_date': expiry,
       if ((receipt ?? '').isEmpty && id != null) 'in_invoice_id': id,
       if (existing.isEmpty && printed != null) 'invoice_number': printed,
       if ((_amount(row['unit_cost']) ?? 0) <= 0 && cost != null && cost > 0)
@@ -274,21 +280,30 @@ Future<List<_Row>> _withReceiptNumbers(
         _invoiceNumber(row).isEmpty &&
         ((_orderInvoiceId(row) ?? '').isNotEmpty || _stockRowId(row) != null),
   );
-  if (missing.isEmpty) return rows;
+  final missingDates = rows.any(
+    (row) =>
+        _stockRowId(row) != null &&
+        _countVariantId(row).isNotEmpty &&
+        _lotExpiry(row).isEmpty,
+  );
+  if (missing.isEmpty && !missingDates) return rows;
   final index = _ReceiptIndex();
-  try {
-    for (final doc in await _branchDocuments(
-      api,
-      branch,
-      refs,
-      fillMissing: false,
-    )) {
-      index.header(doc);
+  if (missing.isNotEmpty) {
+    try {
+      for (final doc in await _branchDocuments(
+        api,
+        branch,
+        refs,
+        fillMissing: false,
+      )) {
+        index.header(doc);
+      }
+    } on Exception {
+      // Stock details can carry numbers even without access to the header list.
     }
-  } on Exception {
-    // Stock details can carry numbers even without access to the header list.
   }
-  if (missing.any((r) => index.number(_orderInvoiceId(r)) == null)) {
+  if (missingDates ||
+      missing.any((r) => index.number(_orderInvoiceId(r)) == null)) {
     await index.details(api, branch, refs);
   }
   return rows.map(index.enrich).toList();
@@ -354,9 +369,12 @@ _Row _catalogMetadata(_Row item, String branch, List<_Row> refs) => {
 };
 
 // A product reference may include variants from the full company catalogue.
-// Keep just identifying attributes. Stock, invoice, batch and price always
-// come from the selected branch's response.
+// Keep reference dates separate from stock, batch and invoice fields.
 _Row _variantMetadata(_Row v) => {
+  if (_lotExpiry(v) case final date when date.isNotEmpty)
+    'variant_expiration_date': date
+  else if (_variantExpiry(v) case final date when date.isNotEmpty)
+    'variant_expiration_date': date,
   for (final key in const [
     'id',
     'product_id',

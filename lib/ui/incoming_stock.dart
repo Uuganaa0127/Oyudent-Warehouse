@@ -56,18 +56,37 @@ Future<List<Map<String, dynamic>>> _incomingStocks(
         (_amount(qty) ?? 0) == 0 &&
         _linkedId([stockId]) == null)
       continue;
+    // Some API versions embed the variant instead of flattening its fields.
+    // A nested record must agree with the parent stock and current branch.
+    final productId = _countId(row['product_id'] ?? row['productId']);
+    final variantId = _countVariantId(row);
+    final nested =
+        row['variant'] ?? row['product_variant'] ?? row['productVariant'];
+    String reference = _variantExpiry(row);
+    String nestedId = '';
+    if (nested is Map &&
+        _matchesBranch(nested, branch, refs: refs, allowUnscoped: true)) {
+      final owner = _countId(nested['product_id'] ?? nested['productId']);
+      final id = _countId(
+        nested['variant_id'] ?? nested['variantId'] ?? nested['id'],
+      );
+      if ((owner.isEmpty || owner == productId) &&
+          (id.isEmpty || variantId.isEmpty || id == variantId)) {
+        nestedId = id;
+        if (reference.isEmpty) reference = _lotExpiry(nested);
+      }
+    }
+    final expiry = _lotExpiry(row);
     stock.add({
       ...row,
+      if (reference.isNotEmpty) 'variant_expiration_date': reference,
       'branch_id': branch,
       if (stockId != null) 'stock_id': stockId,
       if (qty != null) 'quantity': qty,
       if (row['product_id'] == null && row['productId'] != null)
         'product_id': row['productId'],
-      if (row['variant_id'] == null)
-        'variant_id':
-            row['product_variant_id'] ??
-            row['variantId'] ??
-            row['productVariantId'],
+      if (variantId.isNotEmpty || nestedId.isNotEmpty)
+        'variant_id': variantId.isEmpty ? nestedId : variantId,
       if (row['warehouse_id'] == null && row['warehouseId'] != null)
         'warehouse_id': row['warehouseId'],
       if (row['warehouse_name'] == null && row['warehouseName'] != null)
@@ -76,8 +95,7 @@ Future<List<Map<String, dynamic>>> _incomingStocks(
         'barcode': row['barCode'],
       if (row['product_name'] == null && row['productName'] != null)
         'product_name': row['productName'],
-      if (row['expiration_date'] == null && row['expirationDate'] != null)
-        'expiration_date': row['expirationDate'],
+      if (expiry.isNotEmpty) 'expiration_date': expiry,
     });
   }
   return includeNumbers

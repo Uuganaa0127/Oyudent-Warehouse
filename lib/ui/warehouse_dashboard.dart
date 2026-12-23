@@ -502,7 +502,11 @@ class _StockLine {
   late final DateTime? date;
   late final int? days;
   num get qty => product.oyudentStock;
-  String get expiry => date == null ? '' : _lotExpiry(product.apiStock);
+  late final String expiry = date == null ? '' : _lotExpiry(product.apiStock);
+  late final String variantExpiry = _variantExpiry(product.apiStock);
+  String get displayExpiry => expiry.isNotEmpty || variantExpiry.isEmpty
+      ? expiry
+      : 'Хувилбар · $variantExpiry';
   bool matches(_StockFilter filter, int minimum) => switch (filter) {
     _StockFilter.all => true,
     _StockFilter.low => qty > 0 && qty <= minimum,
@@ -888,7 +892,10 @@ class _StockDashboardState extends State<_StockDashboard> {
       'Байршил': line.address,
       'Лот': line.lot,
       'Нэхэмжлэх №': line.invoice,
-      'Дуусах огноо': line.expiry,
+      if (line.expiry.isEmpty && line.variantExpiry.isNotEmpty)
+        'Хувилбарын дуусах огноо': line.variantExpiry
+      else
+        'Дуусах огноо': line.expiry,
       'Үлдэгдэл': _stockText(line.qty),
     };
     showDialog<void>(
@@ -1397,7 +1404,7 @@ class _StockDashboardState extends State<_StockDashboard> {
                     Expanded(
                       flex: 3,
                       child: Text(
-                        l.expiry.isEmpty ? '—' : l.expiry,
+                        l.displayExpiry.isEmpty ? '—' : l.displayExpiry,
                         style: TextStyle(
                           color: l.matches(_StockFilter.expired, minimum)
                               ? errorInk
@@ -1432,7 +1439,7 @@ class _StockDashboardState extends State<_StockDashboard> {
                             [
                               l.address,
                               l.lot,
-                              l.expiry,
+                              l.displayExpiry,
                             ].where((s) => s.isNotEmpty).join(' · '),
                             style: const TextStyle(
                               color: _subtle,

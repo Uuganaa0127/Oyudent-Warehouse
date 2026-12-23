@@ -88,8 +88,10 @@ Future<_ShelfData> _loadShelfData(
             (membership?.contains(true) != true || membership!.contains(false)))
           continue;
       }
+      final expiry = _lotExpiry(row);
       yield {
         ...row,
+        if (expiry.isNotEmpty) 'expiration_date': expiry,
         'warehouse_id': warehouse,
         if (field == 'rows') 'location_id': location.isEmpty ? null : location,
         if (field == 'history') 'movement_id': row['movement_id'] ?? row['id'],

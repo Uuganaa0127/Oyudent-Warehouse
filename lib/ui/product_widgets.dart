@@ -4,6 +4,15 @@ String _stockText(num quantity) => quantity == quantity.truncate()
     ? quantity.truncate().toString()
     : quantity.toString();
 
+String _optionExpiry(Map? row) {
+  final date = _lotExpiry(row);
+  if (date.isNotEmpty) return _expiryCaption(date);
+  final reference = _variantExpiry(row);
+  return reference.isNotEmpty
+      ? 'Хувилбарын дуусах огноо · $reference'
+      : _expiryCaption('');
+}
+
 String _optionDescription(Product p) {
   final row = p.apiStock;
   if (row == null) return p.detail;
@@ -17,8 +26,7 @@ String _optionDescription(Product p) {
     if (_invoiceNumber(row).isNotEmpty) 'Нэхэмжлэх № ${_invoiceNumber(row)}',
     if (p.barcode.isNotEmpty) p.barcode,
     if (receiptBatchNumber(row).isNotEmpty) 'Лот: ${receiptBatchNumber(row)}',
-    if (row['expiration_date'] != null)
-      'Дуусах: ${_displayApiDate(row['expiration_date'])}',
+    _optionExpiry(row),
   ].where((v) => v != null && v.toString().trim().isNotEmpty).join(' · ');
 }
 
@@ -107,8 +115,7 @@ class _StockOptionsState extends State<_StockOptions> {
       if (showWarehouse) warehouseLabel(p),
       if (row?['shelf_label'] != null) row!['shelf_label'],
       if (lot.isNotEmpty) 'Лот: $lot',
-      if (row?['expiration_date'] != null)
-        'Дуусах: ${_displayApiDate(row?['expiration_date'])}',
+      _optionExpiry(row),
       if (receipt.isNotEmpty) 'Нэхэмжлэх № $receipt',
       '${stockLabel([p])} · ₮${_money(p.price.toDouble())}',
     ].join(' · ');
@@ -124,6 +131,7 @@ class _StockOptionsState extends State<_StockOptions> {
     final row = p.apiStock;
     final title =
         [
+              row?['variant_name'] ?? row?['variantName'],
               row?['color_name'],
               row?['size_name'],
               row?['weight'],
@@ -140,11 +148,21 @@ class _StockOptionsState extends State<_StockOptions> {
       lines,
       _ProductGroup.warehouseKey,
     );
+    final dates = lines.map((line) => _optionExpiry(line.apiStock)).toSet();
     return ExpansionTile(
       key: PageStorageKey(_ProductGroup.variantKey(p)),
       initiallyExpanded: onlyVariant,
       title: Text(label),
-      subtitle: Text('${locations.length} агуулах · ${stockLabel(lines)}'),
+      subtitle: Text(
+        _joinFields([
+          '${locations.length} агуулах',
+          stockLabel(lines),
+          if (dates.length == 1)
+            dates.single
+          else
+            'Дуусах огноог лот бүрээр харах',
+        ]),
+      ),
       childrenPadding: const EdgeInsets.only(left: 16),
       children: [
         for (final entry in locations.entries)

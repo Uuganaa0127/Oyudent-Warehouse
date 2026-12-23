@@ -63,6 +63,10 @@ void main() {
             expect(find.textContaining('Тавиур A-11 · 4 ш'), findsOneWidget);
             expect(find.textContaining('Тавиур B-12 · 6 ш'), findsOneWidget);
             expect(find.textContaining('Foreign'), findsNothing);
+            expect(
+              find.textContaining('Дуусах огноо · 2031-03'),
+              findsNWidgets(2),
+            );
             await code('123456');
             expect(find.text('Тавиур, лот сонгох'), findsOneWidget);
             await tap(find.textContaining('Тавиур A-11 · 4 ш').last);
@@ -170,6 +174,7 @@ void main() {
                     'warehouse_id': 'wh',
                     'location_id': 'loc-a',
                     'qty': '4.00',
+                    'expiryDate': '2031-03',
                     'branch_id': 'branch',
                   },
                   {
@@ -177,6 +182,7 @@ void main() {
                     'warehouse_id': 'wh',
                     'location_id': 'loc-b',
                     'qty': 6,
+                    'expiration_date': '2031-03',
                     'branch_id': 'branch',
                   },
                   {

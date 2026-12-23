@@ -52,6 +52,7 @@ class Product {
       source['lot_no'],
       source['note'],
       source['expiration_date'],
+      if (_lotExpiry(source).isEmpty) _variantExpiry(source),
       source['size'],
       source['size_name'],
       source['color'],
@@ -359,6 +360,17 @@ List<Product> _mergeWarehouseStock(
     for (final item in apiCatalog)
       if (item['id'] != null) item['id'].toString(): item,
   };
+  final referenceDates = <(String, String), String>{};
+  for (final item in catalog.entries) {
+    for (final variant in receivingVariants(
+      item.value['variants'],
+      productId: item.key,
+    )) {
+      final date = _variantExpiry(variant);
+      if (date.isNotEmpty)
+        referenceDates[(item.key, variant['id'].toString())] = date;
+    }
+  }
   final products = <Product>[];
   final stocked = <String>{};
   for (final stock in apiStockRows) {
@@ -367,7 +379,12 @@ List<Product> _mergeWarehouseStock(
     final meta = catalog[productId];
     // A catalogue product ID is never a stock ID.
     final row = <String, dynamic>{...?meta}..remove('id');
-    products.add(Product.fromApi(row..addAll(stock)));
+    row.addAll(stock);
+    final reference = referenceDates[(productId, _countVariantId(stock))];
+    if (reference != null && _variantExpiry(stock).isEmpty) {
+      row['variant_expiration_date'] = reference;
+    }
+    products.add(Product.fromApi(row));
   }
   for (final item in apiCatalog) {
     if (stocked.contains(item['id']?.toString())) continue;

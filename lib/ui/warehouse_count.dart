@@ -14,6 +14,62 @@ String? _countExpiry(String raw) =>
 String _expiryCaption(String expiry) =>
     'Дуусах огноо · ${expiry.isEmpty ? 'Бүртгээгүй' : expiry}';
 
+// Only a stock/shelf or receipt date can prefill a physical reading.
+// A variant reference stays visible without modifying the report or draft.
+Widget _countDate(_StockLine line, {String? reading}) {
+  final actual = reading ?? line.expiry;
+  final reference =
+      actual.isEmpty && line.expiry.isEmpty && line.variantExpiry.isNotEmpty;
+  final date = reference ? line.variantExpiry : actual;
+  final parsed = date == line.expiry
+      ? line.date
+      : _warehouseExpiry({'expiration_date': date});
+  final days = parsed == null ? null : _daysUntil(parsed);
+  final text = reference
+      ? 'Хувилбарын дуусах огноо · $date'
+      : _expiryCaption(date);
+  final (color, background, status) = switch (days) {
+    int d when d < 0 => (errorInk, errorSurface, 'Хэтэрсэн'),
+    0 => (warningInk, warningSurface, 'Өнөөдөр'),
+    int d when d <= 30 => (warningInk, warningSurface, '$days хоног үлдсэн'),
+    _ when actual != line.expiry => (warningInk, warningSurface, ''),
+    _ when reference => (violet, violet.withValues(alpha: .08), ''),
+    null => (muted, inputSurface, ''),
+    _ => (green, activeSurface, ''),
+  };
+  return Container(
+    margin: const EdgeInsets.only(top: 3),
+    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+    decoration: BoxDecoration(
+      color: background,
+      borderRadius: BorderRadius.circular(6),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          days != null && days < 0
+              ? Icons.event_busy_outlined
+              : Icons.event_outlined,
+          size: 15,
+          color: color,
+        ),
+        const SizedBox(width: 5),
+        Flexible(
+          child: Text(
+            _joinFields([text, status]),
+            style: TextStyle(
+              color: color,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
 class _CountBook {
   _CountBook(this.storageKey);
   final String storageKey;
@@ -286,6 +342,10 @@ class _CountInventory {
       };
       if (details.values.every((value) => value == null || value == '')) {
         details['variant_name'] = 'Хувилбар $variant';
+      }
+      final referenceDate = _variantExpiry(v);
+      if (referenceDate.isNotEmpty) {
+        details['variant_expiration_date'] = referenceDate;
       }
       return fields
         ..addAll(details)
@@ -642,7 +702,7 @@ class _QuickCountState extends State<_QuickCount>
                     inventory.index[line]!.codes.label(),
                     line.lot,
                     line.invoice,
-                    line.expiry,
+                    _optionExpiry(line.product.apiStock),
                   ]),
                 ),
                 trailing: Icon(
@@ -1225,7 +1285,6 @@ class _QuickCountState extends State<_QuickCount>
         : changed
         ? warningInk
         : _accent;
-    final expiry = entry?.expiry ?? line.expiry;
     final match = inventory.index[line]!;
     final child = !match.product.direct;
     final variant = _countVariant(line);
@@ -1267,12 +1326,7 @@ class _QuickCountState extends State<_QuickCount>
             'Нэхэмжлэх № ${line.invoice}',
             style: sub.copyWith(color: aquaGlow, fontWeight: FontWeight.w600),
           ),
-        Text(
-          _expiryCaption(expiry),
-          style: sub.copyWith(
-            color: expiry != line.expiry ? warningInk : muted,
-          ),
-        ),
+        _countDate(line, reading: entry?.expiry),
       ],
     );
     final status = Row(
@@ -1638,9 +1692,10 @@ class _QuickCountState extends State<_QuickCount>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '${l.product.name} · ${_countDescription(l, expiry: e.value.expiry)}',
+                        '${l.product.name} · ${_countDescription(l)}',
                         style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
+                      _countDate(l, reading: e.value.expiry),
                       if (report.held[l] case final reason?)
                         Text(
                           reason,
@@ -1874,23 +1929,17 @@ class _QuickCountState extends State<_QuickCount>
   );
 }
 
-String _countDescription(
-  _StockLine l, {
-  String? expiry,
-  bool includeExpiry = true,
-  bool includeInvoice = true,
-}) {
+String _countDescription(_StockLine l) {
   final invoice = _invoiceNumber(l.product.apiStock ?? const {});
   return [
     _CountCodes(l.product.apiStock ?? const {}).label(),
     if (_countVariant(l) case final variant when variant.isNotEmpty)
       'Хувилбар · $variant',
     l.lot,
-    if (includeInvoice && invoice.isNotEmpty) 'Нэхэмжлэх № $invoice',
+    if (invoice.isNotEmpty) 'Нэхэмжлэх № $invoice',
     _countAddress(l),
     if (l.shelf.isNotEmpty) 'Систем ${_stockText(l.qty)} ш',
     if (l.product.reference != l.product.barcode) l.product.barcode,
-    if (includeExpiry) _expiryCaption(expiry ?? l.expiry),
   ].where((s) => s.isNotEmpty).join(' · ');
 }
 
@@ -2033,8 +2082,8 @@ class _CountQuantityState extends State<_CountQuantity> {
                 style: TextStyle(color: warningInk),
               ),
             ),
-          if (_countDescription(widget.line, includeExpiry: false)
-              case final details when details.isNotEmpty) ...[
+          if (_countDescription(widget.line) case final details
+              when details.isNotEmpty) ...[
             Align(
               alignment: Alignment.centerLeft,
               child: Text(
@@ -2084,6 +2133,12 @@ class _CountQuantityState extends State<_CountQuantity> {
             icon: const Icon(Icons.exposure_zero_rounded, size: 18),
             label: const Text('Үлдэгдэлгүйг тэмдэглэх'),
           ),
+          if (widget.line.expiry.isEmpty &&
+              widget.line.variantExpiry.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: _countDate(widget.line),
+            ),
           _CountExpiryField(
             initial: widget.previous?.expiry ?? widget.line.expiry,
             onChanged: (date) => setState(() => expiry = date),

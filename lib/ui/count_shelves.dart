@@ -102,8 +102,11 @@ class _CountShelves {
       total += qty;
       final variant = _countVariantId(place);
       final number = _invoiceNumber(place);
+      final shelfExpiry = _lotExpiry(place);
       split.add({
         ...row,
+        if (_lotExpiry(row).isEmpty && shelfExpiry.isNotEmpty)
+          'expiration_date': shelfExpiry,
         'quantity': qty,
         'warehouse_id': warehouse,
         'warehouse_name': _warehouses[warehouse] ?? row['warehouse_name'],
@@ -122,7 +125,6 @@ class _CountShelves {
           'unit_name',
           'weight',
           'batch_number',
-          'expiration_date',
         ])
           if ((row[field] ?? '').toString().trim().isEmpty &&
               place[field] != null)

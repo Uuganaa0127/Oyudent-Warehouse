@@ -19,23 +19,35 @@ String? _normalizedExpiry(String value) {
   return '$prefix-${day.toString().padLeft(2, '0')}';
 }
 
-String _lotExpiry(Map? stock) {
-  final raw =
-      [
-            stock?['expiration_date'],
-            stock?['expirationDate'],
-            stock?['expiry_date'],
-            stock?['expiryDate'],
-          ]
-          .whereType<Object>()
-          .map((v) => v.toString().trim())
-          .where((s) => s.isNotEmpty)
-          .firstOrNull ??
-      '';
-  final date = raw.split(RegExp('[T ]')).first;
-  if (date.startsWith('0001-') || date.startsWith('0000-')) return '';
-  return _normalizedExpiry(date) ?? raw;
+// Treat printed dates as calendar values, even when the API adds a timezone.
+// A legacy zero date in one field must not hide another valid spelling.
+String _apiExpiry(Map? row, Iterable<String> fields) {
+  for (final key in fields) {
+    final raw = row?[key];
+    if (raw is! String || raw.isEmpty) continue;
+    final date = _normalizedExpiry(raw.trim().split(RegExp('[T ]')).first);
+    if (date != null) return date;
+  }
+  return '';
 }
+
+String _lotExpiry(Map? stock) => _apiExpiry(stock, const [
+  'expiration_date',
+  'expirationDate',
+  'expiry_date',
+  'expiryDate',
+  'expire_date',
+  'expireDate',
+  'expiry',
+]);
+
+// A catalogue date is a reference, never a physical lot reading.
+String _variantExpiry(Map? row) => _apiExpiry(row, const [
+  'variant_expiration_date',
+  'variantExpirationDate',
+  'variant_expiry_date',
+  'variantExpiryDate',
+]);
 
 typedef _DispatchFields = ({String? lot, String? expiry});
 
