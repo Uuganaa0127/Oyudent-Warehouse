@@ -2,6 +2,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:oyudent_warehouse/services/receipt_contract.dart';
 
 void main() {
+  test(
+    'Quantities omit padding, preserve fractional units and never scale counts',
+    () {
+      expect(quantityText('100.000'), '100');
+      expect(quantityText('100.250'), '100.25');
+      expect(quantityText(100.0), '100');
+      expect(quantityText('0.0010'), '0.001');
+      expect(quantityText('100000'), '100000');
+      expect(quantityText(null), '');
+    },
+  );
   test('canonical batch field wins, older POS aliases remain readable', () {
     expect(
       receiptBatchNumber({'batch_number': ' LOT-1 ', 'lot_no': 'wrong'}),

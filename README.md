@@ -19,7 +19,7 @@ A Windows desktop and web app for Тойм, Агуулах, Бараа, Орло
 
 ## Windows desktop
 
-Close the previous launcher with **Stop and exit** before opening the 1.7.2 x64 EXE. It opens a resizable Windows application window with an embedded Microsoft Edge WebView2 control. Warehouse starts its own loopback service on port 8781. No browser tab is needed. Close the window and confirm to exit. Reopening the same build while it is running brings the window to the front.
+Close the previous launcher with **Stop and exit** before opening the 1.7.3 x64 EXE. It opens a resizable Windows application window with an embedded Microsoft Edge WebView2 control. Warehouse starts its own loopback service on port 8781. No browser tab is needed. Close the window and confirm to exit. Reopening the same build while it is running brings the window to the front.
 
 Install the [Microsoft WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) if the runtime is missing. The package includes the loader. Data stays under `%LOCALAPPDATA%/Oyudent/Warehouse`. The desktop profile is separate from browser storage. Finish or export any unsent browser drafts before switching. Local box requests are shared only by clients connected to the same warehouse server.
 
@@ -39,8 +39,8 @@ Set `version: X.Y.Z+N` in `pubspec.yaml`. Increase N for every build and X.Y.Z f
     node --test tools/test_pc_count.cjs
     flutter test --dart-define=WAREHOUSE_INBOX=true --dart-define=WAREHOUSE_PC=true
     flutter build web --no-web-resources-cdn --dart-define=WAREHOUSE_INBOX=true --dart-define=WAREHOUSE_PC=true
-    python3 tools/windows/build.py python-3.14.11-embed-amd64.zip webview.nupkg node-v24.24.0-win-x64.zip build/Oyudent-Warehouse-1.7.2-Windows-x64.exe
-    python3 tools/windows/check.py build/Oyudent-Warehouse-1.7.2-Windows-x64.exe
+    python3 tools/windows/build.py python-3.14.11-embed-amd64.zip webview.nupkg node-v24.24.0-win-x64.zip build/Oyudent-Warehouse-1.7.3-Windows-x64.exe
+    python3 tools/windows/check.py build/Oyudent-Warehouse-1.7.3-Windows-x64.exe
 
 The package check compares Windows version resources with the embedded web build and tests the bundled server on loopback. Before publishing, run the EXE on Windows x64. Check sign-in, maximize, minimize, restore, a second launch, CSV download and exit. Confirm the server shuts down with the window. No step here publishes files or tags.
 

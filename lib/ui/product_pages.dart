@@ -708,7 +708,7 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
         for (final row in _asMapList(data['variants']).where(allowed)) {
           final variant = _NewProductVariant()..original = row;
           variant.barcode.text = row['barCode'] ?? '';
-          variant.weight.text = (row['weight'] ?? '').toString();
+          variant.weight.text = quantityText(row['weight']);
           variant.colorCode = row['colorCode'];
           variant.sizeCode = row['sizeCode'];
           variant.unitCode = row['unitCode'];
@@ -820,7 +820,7 @@ class _ProductCreateDialogState extends State<_ProductCreateDialog> {
       final v = _NewProductVariant();
       v.barcode.text = text(row['barCode']);
       if (v.barcode.text.isNotEmpty) barcodes.add(v.barcode.text.toLowerCase());
-      v.weight.text = text(row['weight']);
+      v.weight.text = quantityText(text(row['weight']));
       v.colorCode = choice(colors, row['colorCode']);
       v.sizeCode = choice(sizes, row['sizeCode']);
       v.unitCode = choice(units, row['unitCode']);

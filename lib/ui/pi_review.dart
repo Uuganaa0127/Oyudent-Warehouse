@@ -258,7 +258,7 @@ class _PiReviewState extends State<_PiReview> {
           pricingLines.add(
             _IncomingLine()
               ..sourceName = r['name']?.toString()
-              ..quantity.text = (r['quantity'] ?? '').toString()
+              ..quantity.text = quantityText(r['quantity'])
               ..sourcePrice = (r['unit_cost'] ?? '').toString()
               ..pieces = (r['pieces_per_unit'] ?? 1).toString()
               ..pricePerPiece = (r['price_basis'] == 'piece'),

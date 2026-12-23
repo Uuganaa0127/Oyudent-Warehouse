@@ -704,7 +704,7 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
               .toString();
           line.pieces = (r['pieces_per_unit'] ?? 1).toString();
           line.pricePerPiece = r['price_basis'] == 'piece';
-          line.quantity.text = (r['quantity'] ?? '').toString();
+          line.quantity.text = quantityText(r['quantity']);
           line.unitCost.text = pi['currency'].toString().toUpperCase() == 'MNT'
               ? (r['unit_cost'] ?? '').toString()
               : '';
@@ -766,7 +766,7 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
           line.originalVariantId = line.variantId;
           line.originalWarehouseId = line.warehouseId;
           line.includeInStockReport = row['include_in_stock_report'] as bool?;
-          line.quantity.text = originalQuantity.toString();
+          line.quantity.text = quantityText(originalQuantity);
           line.unitCost.text = (row['unit_cost'] ?? 0).toString();
           line.netPrice.text = (row['net_unit_price'] ?? 0).toString();
           line.grossPrice.text = (row['gross_unit_price'] ?? 0).toString();
@@ -840,7 +840,7 @@ class _IncomingInvoiceDialogState extends State<_IncomingInvoiceDialog> {
           line.productId = id;
           line.variantId = _id(choice.variant);
           line.variants = perProduct[id] ?? [choice.variant];
-          line.quantity.text = choice.quantity.toString();
+          line.quantity.text = quantityText(choice.quantity);
           if (!blank) lines.add(line);
         }
       });

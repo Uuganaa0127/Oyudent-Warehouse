@@ -65,7 +65,7 @@ List<Widget> _expiryWidgets(
                 if (_stockLot(r).isNotEmpty) _stockLot(r),
                 if (r['warehouse_name'] != null) r['warehouse_name'],
                 if (_invoiceNumber(r).isNotEmpty) 'Нэхэмжлэх № ${_invoiceNumber(r)}',
-                '${r['quantity']} ш',
+                '${quantityText(r['quantity'])} ш',
               ].join(' · '),
               if (firstUsable) 'Эхэлж олгох лот',
             ].join('\n'),
@@ -148,7 +148,7 @@ class _TraceViewState extends State<_TraceView> {
             _stockCaption(row),
             row['warehouse_name'],
             if (number.isNotEmpty) 'Нэхэмжлэх № $number',
-            '${row['quantity']} ш',
+            '${quantityText(row['quantity'])} ш',
           ]),
         );
       }
@@ -195,7 +195,7 @@ class _TraceViewState extends State<_TraceView> {
                 _readDispatchNote(row['note']).fields.lot ?? _stockLot(row);
             if (lot.trim().toLowerCase() != code) continue;
             orderHits.add(
-              '${order['company_name'] ?? 'Харилцагч тодорхойгүй'} · $title · ${_stockCaption(row)} · ${row['quantity']} ш',
+              '${order['company_name'] ?? 'Харилцагч тодорхойгүй'} · $title · ${_stockCaption(row)} · ${quantityText(row['quantity'])} ш',
             );
           }
         }

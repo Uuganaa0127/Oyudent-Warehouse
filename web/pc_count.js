@@ -112,6 +112,9 @@
   }
 
   // Keep fractional system balances exact when comparing them with piece counts.
+  function quantityText(raw) {
+    return raw.includes('.') ? raw.replace(/0+$/, '').replace(/\.$/, '') : raw;
+  }
   function difference({stock, count}) {
     if (!count) return '';
     const quantity = stock[11], scale = quantity.split('.')[1]?.length || 0;
@@ -172,7 +175,7 @@
     return '\uFEFF' + lines.map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
   }
   if (typeof window === 'undefined') {
-    module.exports = {stockHeader, importFile, readCSV, exportCSV, dateInfo, countValue, difference, changed, filter, groupProducts};
+    module.exports = {quantityText, stockHeader, importFile, readCSV, exportCSV, dateInfo, countValue, difference, changed, filter, groupProducts};
     return;
   }
 
@@ -318,7 +321,7 @@
         [s[8] && 'Лот ' + s[8], s[9] && 'Нэхэмжлэх № ' + s[9]].filter(Boolean).join(' · '));
       cell('Дуусах', s[10] || '—', c && c.expiry !== s[10] ? 'Тоолсон ' + (c.expiry || '—') :
         state.expired ? 'Хэтэрсэн' : state.soon ? '30 хоногт' : '', state.expired ? 'oc-red' : state.soon ? 'oc-gold' : '');
-      cell('Систем', s[11], state.low ? 'Бага' : '', state.low ? 'oc-gold' : '');
+      cell('Систем', quantityText(s[11]), state.low ? 'Бага' : '', state.low ? 'oc-gold' : '');
       cell('Тоолсон', c ? c.value : 'Тоолох', '', 'oc-green');
       const delta = difference(row);
       cell('Зөрүү', c ? (Number(delta) > 0 ? '+' : '') + delta : '—', '', changed(row) ? 'oc-red' : '');
@@ -432,7 +435,7 @@
       const s = row.stock;
       text('#oc-item', s[2]);
       text('#oc-detail', [s[3], codesFor(s), s[6], s[7], s[8] && 'Лот ' + s[8], s[9] && '№ ' + s[9],
-        'Систем ' + s[11], 'Дуусах ' + (s[10] || '—')].filter(Boolean).join(' · '));
+        'Систем ' + quantityText(s[11]), 'Дуусах ' + (s[10] || '—')].filter(Boolean).join(' · '));
       pieces.value = row.count?.value ?? '';
       expiry.value = row.count?.expiry ?? s[10];
       el('#oc-undo').hidden = !row.count;

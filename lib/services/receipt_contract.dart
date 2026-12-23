@@ -1,5 +1,12 @@
 import 'dart:convert';
 
+// Remove display padding without rounding fractional stock or changing IDs.
+String quantityText(Object? value) {
+  final raw = value?.toString().trim() ?? '';
+  if (!RegExp(r'^-?\d+\.\d+$').hasMatch(raw)) return raw;
+  return raw.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
+}
+
 // Canonical admin-back receipt fields, shared by receiving and stock displays.
 String receiptBatchNumber(Map? row) {
   for (final key in ['batch_number', 'lot_number', 'lot_no']) {
