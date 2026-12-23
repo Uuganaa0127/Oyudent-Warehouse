@@ -333,6 +333,207 @@ void main() {
     },
   );
 
+  const orders = '/order/list?no_paginate=1&branch_id=A&sort=-created_at,-id';
+  test('zeroed unpaged order envelope preserves the verified branch', () async {
+    var calls = 0;
+    final body = await http.runWithClient(
+      () => OyudentApi('test').get(orders),
+      () => MockClient((request) async {
+        calls++;
+        return _json({
+          'data': {
+            'branch': {'id': 'A'},
+            'items': [
+              {'id': 'o1'},
+              {'id': 'o2'},
+            ],
+            'pagination': {'page': 0, 'total_rows': 0, 'total_pages': 0},
+          },
+        });
+      }),
+    );
+    expect(calls, 1);
+    expect(body['branch_id'], 'A');
+    expect(body['data'], hasLength(2));
+    expect(body['partial'], isNull);
+  });
+
+  test('a zero-based unpaged hint retries via normal invoice paging', () async {
+    final calls = <String?>[];
+    final body = await http.runWithClient(
+      () => OyudentApi('test').get(orders, allowPartial: true),
+      () => MockClient((request) async {
+        final query = request.url.queryParameters;
+        final page = query['page'];
+        calls.add(page);
+        expect(query['branch_id'], 'A');
+        expect(query['sort'], '-created_at,-id');
+        if (page == null) {
+          return _json({
+            'data': ['original'],
+            'pagination': {'page': 0, 'total_count': 3},
+          });
+        }
+        expect(query.containsKey('no_paginate'), isFalse);
+        return _json({
+          'data': {
+            'branchId': 'A',
+            'records': page == '1' ? [1, 2] : [3],
+            'paginator': {
+              'pageNumber': page,
+              'pages': '2',
+              'size': 2,
+              'total': 3,
+            },
+          },
+        });
+      }),
+    );
+    expect(calls, [null, '1', '2']);
+    expect(body['data'], [1, 2, 3]);
+    expect(body['branch_id'], 'A');
+    expect(body['partial'], isNull);
+  });
+
+  test('transport failure retries before considering a partial list', () async {
+    for (final partial in [true, false]) {
+      final body = await http.runWithClient(
+        () => OyudentApi('test').get(orders, allowPartial: partial),
+        () => MockClient((request) async {
+          final query = request.url.queryParameters;
+          if (query['no_paginate'] == '1') {
+            if (query['page'] == '2') throw http.ClientException('interrupted');
+            return _json({
+              'data': ['old'],
+              'has_more': 1,
+            });
+          }
+          final page = query['page'];
+          return _json({
+            'rows': page == '1' ? [1, 2] : [3],
+            'meta': {'page': page, 'has_next': page == '1' ? 'true' : 'false'},
+          });
+        }),
+      );
+      expect(body['data'], [1, 2, 3]);
+      expect(body['partial'], isNull);
+    }
+  });
+
+  test('only comparison can retain the longest non-repeated prefix', () async {
+    for (final longerRetry in [true, false]) {
+      Future<Map<String, dynamic>> fetch(bool partial) => http.runWithClient(
+        () => OyudentApi('test').get(orders, allowPartial: partial),
+        () => MockClient((request) async {
+          final q = request.url.queryParameters;
+          final page = int.parse(q['page'] ?? '1');
+          final retry = !q.containsKey('no_paginate');
+          if (!retry)
+            return _json({
+              'data': longerRetry ? [10] : [10, 11, 12],
+              'total_count': 4,
+              'branch_id': 'A',
+            });
+          if (page == 3) return http.Response('', 503);
+          return _json({
+            'data': {
+              'rows': [page],
+              'branch_id': 'A',
+              'total_count': 4,
+            },
+          });
+        }),
+      );
+      await expectLater(fetch(false), throwsFormatException);
+      final body = await fetch(true);
+      expect(body['partial'], isTrue);
+      expect(body['branch_id'], 'A');
+      expect(body['data'], longerRetry ? [1, 2] : [10, 11, 12]);
+    }
+  });
+
+  test(
+    'branch conflicts and permission errors cannot be downgraded to partial',
+    () async {
+      for (final failure in [
+        _json({
+          'branch_id': 'B',
+          'data': [2],
+        }),
+        http.Response('', 403),
+      ]) {
+        await expectLater(
+          http.runWithClient(
+            () => OyudentApi('test').get(orders, allowPartial: true),
+            () => MockClient((r) async {
+              if (r.url.queryParameters['page'] == '2') return failure;
+              return _json({
+                'branch_id': 'A',
+                'data': [1],
+                'total_count': 2,
+              });
+            }),
+          ),
+          throwsA(isA<Exception>()),
+        );
+      }
+    },
+  );
+
+  test(
+    'branch proof on page 1 cannot authorize anonymous later rows',
+    () async {
+      final result = await http.runWithClient(
+        () => OyudentApi('test').get(orders, allowPartial: true),
+        () => MockClient((r) async {
+          final first = r.url.queryParameters['page'] == null;
+          return _json({
+            if (first) 'branch': {'id': 'A', 'name': 'Oyudent'},
+            'data': [first ? 1 : 2],
+            'total_count': 2,
+          });
+        }),
+      );
+      expect(result['data'], [1, 2]);
+      expect(result['branch'], isNull);
+      expect(result['branch_id'], isNull);
+      expect(result['branch_name'], isNull);
+    },
+  );
+
+  test(
+    'a smaller restart cannot hide known gaps or admit foreign orders',
+    () async {
+      Future<Map<String, dynamic>> fetch(bool partial) => http.runWithClient(
+        () => OyudentApi('test').get(orders, allowPartial: partial),
+        () => MockClient((request) async {
+          final unpaged = request.url.queryParameters.containsKey(
+            'no_paginate',
+          );
+          return _json({
+            'data': [
+              if (unpaged) ...[
+                {'branch_id': 'B', 'id': 'foreign'},
+                {
+                  'branch': {'id': 'B'},
+                  'id': 'foreign2',
+                },
+              ],
+              {'branchId': 'A', 'id': 'local'},
+            ],
+            'total_count': unpaged ? 4 : 1,
+          });
+        }),
+      );
+      await expectLater(fetch(false), throwsFormatException);
+      final body = await fetch(true);
+      expect(body['partial'], isTrue);
+      expect(body['data'], [
+        {'branchId': 'A', 'id': 'local'},
+      ]);
+    },
+  );
+
   test(
     'keeps detail objects and deliberately paginated lists unchanged',
     () async {

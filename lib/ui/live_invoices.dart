@@ -125,18 +125,31 @@ Future<_Row> _orderAtBranch(
   String branch,
   String id, {
   Iterable<_Row> refs = const [],
+  bool verifiedHeader = false,
 }) async {
-  final order = await api.orderDetails(id, branch: branch);
+  _Row order;
+  try {
+    order = await api.orderDetails(id, branch: branch);
+  } on FormatException {
+    if (!verifiedHeader) rethrow;
+    // Older POS servers accept only an order ID. Verify the response again.
+    order = await api.orderDetails(id);
+  }
   final ids = [
     order['id'],
     order['order_id'],
     order['orderId'],
   ].whereType<Object>();
-  if (!_atBranch(order, branch, refs: refs) ||
+  if (!_matchesBranch(
+        order,
+        branch,
+        refs: refs,
+        allowUnscoped: verifiedHeader && ids.isNotEmpty,
+      ) ||
       ids.any((key) => key.toString() != id)) {
     throw const FormatException('Баримтын мэдээлэл зөрүүтэй байна.');
   }
-  final number = _invoiceNumber(order, header: true);
+  final number = _outgoingNumber(order);
   return {
     ...order,
     if (number.isNotEmpty) 'invoice_number': number,
@@ -154,6 +167,9 @@ Future<List<_Row>> _invoiceLines(
   String id, {
   bool outgoing = false,
   Iterable<_Row> refs = const [],
+  String? transferFrom,
+  String? transferOrder,
+  VoidCallback? onPartial,
 }) async {
   if (branch.trim().isEmpty || id.trim().isEmpty || id == 'null') {
     throw const FormatException('Салбар эсвэл баримтын мэдээлэл дутуу.');
@@ -163,20 +179,47 @@ Future<List<_Row>> _invoiceLines(
     final order = await _orderAtBranch(api, branch, id, refs: refs);
     return _asMapList(order['items']);
   }
-  final data = await api.get(
-    '/in-invoice/stock-detail/list?no_paginate=1&in_invoice_id=${Uri.encodeQueryComponent(id)}&branch_id=${Uri.encodeQueryComponent(branch)}',
-  );
-  if (!_matchesBranch(data, branch, refs: refs, allowUnscoped: true)) return [];
-  final lines = _asMapList(data);
-  // Legacy replies omit all receipt links. In a mixed reply, branch
-  // membership alone does not identify which receipt an item belongs to.
-  final linked = lines.any((r) => (_orderInvoiceId(r) ?? '').isNotEmpty);
-  return [
-    for (final line in lines)
-      if ((!linked || _orderInvoiceId(line) == id) &&
-          _lineBelongsToInvoice(line, branch, id, outgoing: false, refs: refs))
-        line,
-  ];
+  final path =
+      '/in-invoice/stock-detail/list?no_paginate=1&in_invoice_id=${Uri.encodeQueryComponent(id)}';
+  Future<List<_Row>> read({required bool scoped}) async {
+    final data = await api.get(
+      scoped ? '$path&branch_id=${Uri.encodeQueryComponent(branch)}' : path,
+      allowPartial: onPartial != null,
+    );
+    if (data['partial'] == true) onPartial?.call();
+    if (!_matchesBranch(data, branch, refs: refs, allowUnscoped: true))
+      return [];
+    final lines = _asMapList(data);
+    // For a comparison even a same-branch row must identify this receipt.
+    final requireLink =
+        transferFrom != null ||
+        !scoped ||
+        lines.any((r) => (_orderInvoiceId(r) ?? '').isNotEmpty);
+    return lines.where((line) {
+      if (requireLink && _orderInvoiceId(line) != id) return false;
+      if (_conflictingReceipt(line)) return false;
+      final sender = _receiptSourceBranch(line);
+      final sourceOrder = _receiptSourceOrder(line);
+      if (sender != null && transferFrom != null && sender != transferFrom)
+        return false;
+      if (sourceOrder != null &&
+          transferOrder != null &&
+          sourceOrder != transferOrder)
+        return false;
+      final owner = _orderInvoiceId(line) == id ? _receiptOwner(line) : line;
+      return _lineBelongsToInvoice(
+        owner,
+        branch,
+        id,
+        outgoing: false,
+        refs: refs,
+      );
+    }).toList();
+  }
+
+  final lines = await read(scoped: true);
+  if (lines.isNotEmpty || transferFrom == null) return lines;
+  return read(scoped: false);
 }
 
 class _Valuation {

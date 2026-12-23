@@ -1,4 +1,6 @@
+import 'dart:async' show TimeoutException;
 import 'dart:convert';
+import 'dart:io' show IOException;
 
 import 'timed_http.dart';
 
@@ -66,37 +68,109 @@ class OyudentApi {
     'Content-Type': 'application/json',
   };
 
+  /// Only read-only views should request a partial list. The caller
+  /// must surface the warning and still check ownership of individual rows.
   Future<Map<String, dynamic>> get(
     String path, {
     String stage = 'Оюудентийн мэдээллийг ачаалж байна',
     Duration limit = const Duration(seconds: 30),
+    bool allowPartial = false,
   }) async {
     final uri = Uri.parse('$baseUrl$path');
-    Future<Map<String, dynamic>> read(Uri target) async => _checked(
-      await timedHttp(
-        stage,
-        limit,
-        (client) => client.get(target, headers: _headers),
-      ),
+    Future<http.Response> read(Uri target) => timedHttp(
+      stage,
+      limit,
+      (client) => client.get(target, headers: _headers),
     );
-    final first = await read(uri);
+    final first = _checked(await read(uri));
     if (uri.queryParameters['no_paginate'] != '1') return first;
-    // Some /list routes cap no_paginate results and ignore page numbers in
-    // that mode. Retry an incomplete list once from page 1 in normal mode.
-    // Never mix the two sets of rows or follow a server-provided URL.
+
+    // A no_paginate request may be capped. Retry an incomplete list once
+    // from page 1 in normal mode, never concatenating the two attempts.
     final branch = uri.queryParameters['branch_id'];
     final query = {...uri.queryParametersAll};
-    Uri pageUri(int page) =>
-        uri.replace(queryParameters: {...query, 'page': '$page'});
-    int? total;
+    Future<Map<String, dynamic>?> readPage(int page) async {
+      final target = uri.replace(queryParameters: {...query, 'page': '$page'});
+      http.Response response;
+      try {
+        response = await read(target);
+      } on TimeoutException {
+        return null;
+      } on http.ClientException {
+        return null;
+      } on IOException {
+        return null;
+      }
+      final status = response.statusCode;
+      if (status == 408 || status == 429 || status >= 500) return null;
+      // Never degrade a permission failure into a partial response.
+      return _checked(response);
+    }
+
+    Map<String, dynamic>? best;
     String? branchName;
+    int? priorCount;
     Future<Map<String, dynamic>?> collect(
       Map<String, dynamic> start, {
       bool retry = false,
     }) async {
       final all = <dynamic>[];
       final seen = <String>{};
-      int? last;
+      int? total, last;
+      bool scopedById = branch != null, scopedByName = branch != null;
+      Map<String, dynamic> result({bool partial = false}) {
+        final output = {...start};
+        // Flattened rows can inherit an envelope only when every page
+        // identifies the same branch, including nested data.items replies.
+        if (branch != null) {
+          for (final key in const [
+            'branch',
+            'branch_id',
+            'branchId',
+            'branchID',
+            'branch_name',
+            'branchName',
+          ]) {
+            output.remove(key);
+          }
+          if (scopedById) output['branch_id'] = branch;
+          if ((scopedByName || scopedById) && branchName != null) {
+            output['branch_name'] = branchName;
+          }
+        }
+        // Some servers ignore branch_id on lists. Ignore explicit foreign
+        // rows before returning a comparison prefix, while linked documents
+        // (such as the sender embedded on a receipt) remain caller-checked.
+        final visible = allowPartial && branch != null
+            ? all.where((row) => !_foreignOwner(row, branch)).toList()
+            : all;
+        output['data'] = visible;
+        for (final key in const [
+          'items',
+          'rows',
+          'list',
+          'variants',
+          'records',
+          'results',
+        ]) {
+          if (start[key] is List) output[key] = visible;
+        }
+        if (partial) output['partial'] = true;
+        return output;
+      }
+
+      Map<String, dynamic>? incomplete() {
+        if (!retry) priorCount = total;
+        if (allowPartial && all.isNotEmpty) {
+          final candidate = result(partial: true);
+          if ((candidate['data'] as List).length >
+              ((best?['data'] as List?)?.length ?? 0)) {
+            best = candidate;
+          }
+        }
+        return null;
+      }
+
       var body = start;
       for (var current = 1; ; current++) {
         final page = _ListPage(body, branch);
@@ -104,62 +178,79 @@ class OyudentApi {
         if (page.branchName != null && branchName != page.branchName) {
           throw const FormatException('Жагсаалтын салбар зөрж байна.');
         }
-        total ??= page.total;
-        last ??= page.last;
         final rows = page.rows;
         if (rows == null) {
           if (!retry &&
               current == 1 &&
-              total == null &&
-              last == null &&
+              page.total == null &&
+              page.last == null &&
               !page.more)
             return start;
-          return null;
+          return incomplete();
         }
-        if ((page.number != null && page.number != current) ||
-            (page.total != null && page.total != total) ||
-            (page.last != null && page.last != last))
-          return null;
-        all.addAll(rows);
-        final count = total;
-        if (count != null && all.length > count) return null;
+        // Some unpaged responses include a zeroed pager even with data.
+        // A real page number mismatch or changed metadata remains an error.
+        final unpaged =
+            !retry &&
+            current == 1 &&
+            (page.number == 0 || page.number == null && page.last == 0);
+        final count = unpaged && page.total == 0 && rows.isNotEmpty
+            ? null
+            : page.total;
+        final end = page.last == 0 && current == 1 ? null : page.last;
+        total ??= count ?? (retry && end == null ? priorCount : null);
+        last ??= end;
+        if ((!unpaged && page.number != null && page.number != current) ||
+            (count != null && count != total) ||
+            (end != null && end != last)) {
+          return incomplete();
+        }
+        final size = all.length + rows.length;
+        if (total != null && size > total && current > 1) return incomplete();
         final more =
             (last != null && current < last) ||
-            (count != null && all.length < count) ||
+            (total != null && size < total) ||
             page.more;
-        if (current > 1 || more) {
-          if (rows.isEmpty || !seen.add(jsonEncode(rows))) return null;
+        if ((current > 1 || more) &&
+            (rows.isEmpty || !seen.add(jsonEncode(rows)))) {
+          return incomplete();
         }
+        scopedById &= page.hasBranchId;
+        scopedByName &= page.branchName != null;
+        all.addAll(rows);
+        if (total != null && size > total) return incomplete();
         if (!more) {
-          // A metadata-free first page cannot prove the retry is complete.
-          if (retry && current == 1 && count == null && last == null)
-            return null;
-          break;
+          // A smaller or metadata-free restart cannot disprove missing rows.
+          if (retry &&
+              (size < (priorCount ?? 0) ||
+                  current == 1 && total == null && last == null)) {
+            return incomplete();
+          }
+          return result();
         }
-        if (current >= 10000 ||
+        if (unpaged ||
+            current >= 10000 ||
             (last != null && current >= last) ||
-            count == all.length)
-          return null;
-        body = await read(pageUri(current + 1));
+            total == size) {
+          return incomplete();
+        }
+        final next = await readPage(current + 1);
+        if (next == null) return incomplete();
+        body = next;
       }
-      return {
-        ...start,
-        if (branchName != null) 'branch_name': branchName,
-        'data': all,
-        if (start['items'] is List) 'items': all,
-        if (start['rows'] is List) 'rows': all,
-        if (start['list'] is List) 'list': all,
-        if (start['variants'] is List) 'variants': all,
-      };
     }
 
     final result = await collect(first);
     if (result != null) return result;
     if (uri.path.endsWith('/list')) {
       query.remove('no_paginate');
-      final paged = await collect(await read(pageUri(1)), retry: true);
-      if (paged != null) return paged;
+      final restart = await readPage(1);
+      if (restart != null) {
+        final paged = await collect(restart, retry: true);
+        if (paged != null) return paged;
+      }
     }
+    if (best != null) return best!;
     throw const FormatException('Жагсаалт дутуу ирлээ. Дахин ачаална уу.');
   }
 
@@ -217,10 +308,11 @@ class OyudentApi {
       '/order/detail/${Uri.encodeComponent(id)}$query',
     );
     final data = response['data'];
-    if (data is! Map<String, dynamic> || data['items'] is! List) {
-      throw const FormatException('Захиалгын мэдээлэл авах боломжгүй байна.');
+    if (data is Map<String, dynamic>) {
+      final items = data['items'] ?? data['lines'] ?? data['products'];
+      if (items is List) return {...data, 'items': items};
     }
-    return data;
+    throw const FormatException('Захиалгын мэдээлэл авах боломжгүй байна.');
   }
 
   Future<void> delete(String path) async {
@@ -284,6 +376,27 @@ class OyudentApi {
   }
 }
 
+bool _foreignOwner(Object? row, String branch) {
+  if (row is! Map) return false;
+  final nested = row['branch'];
+  return [
+    row['branch_id'],
+    row['branchId'],
+    row['branchID'],
+    if (nested is Map) ...[
+      nested['id'],
+      nested['branch_id'],
+      nested['branchId'],
+      nested['branchID'],
+    ],
+  ].any(
+    (id) =>
+        id != null &&
+        id.toString().trim().isNotEmpty &&
+        id.toString().trim() != branch,
+  );
+}
+
 /// The admin service exposes both a flat data list and nested list responses.
 class _ListPage {
   _ListPage(Map<String, dynamic> body, String? branch) {
@@ -295,13 +408,20 @@ class _ListPage {
         (source, false),
         (meta, false),
         (source['pagination'], true),
+        (source['paginate'], true),
+        (source['paginator'], true),
+        (source['page_info'] ?? source['pageInfo'], true),
         if (meta is Map) (meta['pagination'], true),
       ]) {
         if (section is! Map) continue;
         if (branch != null) _checkBranch(section, branch);
         int? integer(Object? raw) => int.tryParse('$raw');
         final current = integer(
-          section['current_page'] ?? section['currentPage'] ?? section['page'],
+          section['current_page'] ??
+              section['currentPage'] ??
+              section['page_number'] ??
+              section['pageNumber'] ??
+              section['page'],
         );
         number ??= current;
         last ??= integer(
@@ -310,16 +430,18 @@ class _ListPage {
               section['total_pages'] ??
               section['totalPages'] ??
               section['page_count'] ??
-              section['pageCount'],
+              section['pageCount'] ??
+              (pagination ? section['pages'] : null),
         );
         // On invoices a bare "total" can be a monetary amount. Only a
-        // pagination object or a page + page size makes it a row count.
+        // pagination object or accompanying page size makes it a row count.
         final size = integer(
           section['per_page'] ??
               section['perPage'] ??
               section['page_size'] ??
               section['pageSize'] ??
-              section['limit'],
+              section['limit'] ??
+              (pagination ? section['size'] : null),
         );
         total ??= integer(
           section['total_rows'] ??
@@ -330,9 +452,7 @@ class _ListPage {
               section['totalItems'] ??
               section['total_records'] ??
               section['totalRecords'] ??
-              (pagination || (current != null && (size ?? 0) > 0)
-                  ? section['total']
-                  : null),
+              (pagination || (size ?? 0) > 0 ? section['total'] : null),
         );
         final next =
             section['next_page'] ??
@@ -340,13 +460,18 @@ class _ListPage {
             section['next_page_url'] ??
             section['nextPageUrl'];
         more |=
-            section['has_more'] == true ||
-            section['hasMore'] == true ||
-            section['has_next'] == true ||
-            section['hasNext'] == true ||
-            section['has_next_page'] == true ||
-            section['hasNextPage'] == true ||
-            (integer(next) ?? 0) > 0 ||
+            const [
+              'has_more',
+              'hasMore',
+              'has_next',
+              'hasNext',
+              'has_next_page',
+              'hasNextPage',
+            ].any((key) {
+              final flag = section[key];
+              return flag == true || flag == 1 || flag == '1' || flag == 'true';
+            }) ||
+            (integer(next) ?? 0) > (current ?? 0) ||
             (next is String && next.contains('page='));
       }
       value =
@@ -354,7 +479,9 @@ class _ListPage {
           source['data'] ??
           source['rows'] ??
           source['list'] ??
-          source['variants'];
+          source['variants'] ??
+          source['records'] ??
+          source['results'];
     }
     if (value is List) rows = value;
   }
@@ -369,7 +496,9 @@ class _ListPage {
         if (entry == nested) 'id',
       ]) {
         final value = entry[key]?.toString().trim() ?? '';
-        if (value.isNotEmpty && value != branch) {
+        if (value.isEmpty) continue;
+        hasBranchId = true;
+        if (value != branch) {
           throw const FormatException('Жагсаалтын салбар зөрж байна.');
         }
       }
@@ -391,5 +520,5 @@ class _ListPage {
   String? branchName;
   List<dynamic>? rows;
   int? number, total, last;
-  bool more = false;
+  bool more = false, hasBranchId = false;
 }

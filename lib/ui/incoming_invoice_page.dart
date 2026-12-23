@@ -43,7 +43,7 @@ class _IncomingInvoicesPageState extends State<IncomingInvoicesPage> {
     }
   }
 
-  bool outgoing = false;
+  bool outgoing = false, partialList = false;
   int listRevision = 0;
   String query = '';
   Future<void> _load() async {
@@ -51,17 +51,24 @@ class _IncomingInvoicesPageState extends State<IncomingInvoicesPage> {
     final branch = widget.initialBranchId;
     setState(() {
       loading = true;
+      partialList = false;
       error = null;
     });
     try {
       if (branch == null) throw const FormatException('Салбар сонгоно уу.');
+      var partial = false;
       final result = await _branchDocuments(
         api,
         branch,
         widget.branches,
         outgoing: outgoing,
+        onPartial: () => partial = true,
       );
-      if (mounted && listRevision == version) setState(() => invoices = result);
+      if (mounted && listRevision == version)
+        setState(() {
+          invoices = result;
+          partialList = partial;
+        });
     } catch (e) {
       if (mounted && listRevision == version) setState(() => error = '$e');
     } finally {
@@ -329,6 +336,21 @@ class _IncomingInvoicesPageState extends State<IncomingInvoicesPage> {
             ],
           ),
         ),
+        if (partialList)
+          Material(
+            color: warningSurface,
+            child: ListTile(
+              dense: true,
+              title: Text(
+                'Жагсаалт дутуу байна. ${invoices.length} баримт ачааллаа.',
+              ),
+              trailing: IconButton(
+                tooltip: 'Дахин ачаалах',
+                icon: const Icon(Icons.refresh),
+                onPressed: _load,
+              ),
+            ),
+          ),
         if (feedback != null)
           Material(
             color: warning ? warningSurface : activeSurface,

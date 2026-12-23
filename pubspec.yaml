@@ -1,7 +1,7 @@
 name: oyudent_warehouse
 description: Oyudent warehouse management for Windows and web.
 publish_to: none
-version: 1.7.1+9
+version: 1.7.2+10
 environment:
   sdk: ^3.13.2
 dependencies:

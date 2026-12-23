@@ -116,6 +116,9 @@ class _BranchOverviewState extends State<_BranchOverview> {
   List<_Balance> balances = [];
   final transfers = <Object, _TransferInvoice>{};
   int remainingDetails = 0;
+  List<_Row> transferRefs = [];
+  final sourceCounts = <String, String>{};
+  final recoveredOrders = <(String, String)>{};
   bool showProducts = false;
   String? direction;
   final values = <String, Future<_Valuation>>{};
@@ -246,13 +249,12 @@ class _BranchOverviewState extends State<_BranchOverview> {
     setState(() => loading = false);
   }
 
-  void addTransfer(_Row row, {bool orderHeader = false, List<_Row>? refs}) {
-    final route = _transferRoute(
-      row,
-      branchSites,
-      refs ?? widget.branches,
-      orderHeader: orderHeader,
-    );
+  void addTransfer(
+    _Row row, {
+    bool orderHeader = false,
+    List<_Row> linked = const [],
+  }) {
+    final route = _transferRoute(row, branchSites, transferRefs);
     if (route == null) return;
     final nested = row['order'];
     final order = nested is Map ? Map<String, dynamic>.from(nested) : null;
@@ -270,13 +272,7 @@ class _BranchOverviewState extends State<_BranchOverview> {
     if (ids.length > 1) return;
     final id = ids.singleOrNull;
     final incoming = _transferReceiptId(row);
-    final out = _invoiceNumber({
-      'invoice_number':
-          row['out_invoice_number'] ??
-          row['outInvoiceNumber'] ??
-          row['order_invoice_number'],
-    });
-    final ref = out.isNotEmpty ? out : _invoiceNumber(row, header: true);
+    final ref = _outgoingNumber(row);
     final date = _invoiceDate({...?order, ...row});
     final direction = '${route.from} → ${route.to}';
     final key = (
@@ -298,7 +294,27 @@ class _BranchOverviewState extends State<_BranchOverview> {
     if (_transferWarehouse(row) case final place?)
       invoice.warehouses.add(place);
     if (incoming != null) invoice.receiptIds.add(incoming);
-    if (ref.isNotEmpty) invoice.numbers.add(ref);
+    if (ref.isNotEmpty) {
+      invoice.numbers.add(ref);
+      if (orderHeader) invoice.orderNumber = ref;
+    }
+    for (final doc in linked) {
+      final receiptId = _documentId(doc);
+      if (receiptId.isEmpty || doc['branch_id'] != route.toId) continue;
+      invoice.receiptIds.add(receiptId);
+      final number = _receivingNumber(doc);
+      if (number.isNotEmpty) invoice.receipts.add(number);
+      final embedded = _asMapList(
+        doc['items'] ?? doc['lines'] ?? doc['products'],
+      );
+      if (embedded.isNotEmpty) {
+        invoice.receiptPreviews[receiptId] = [
+          for (final line in embedded)
+            if (_validReceiptLine(line, invoice, receiptId))
+              if (_transferProduct(line) case final product?) product,
+        ];
+      }
+    }
     final receipt = _linkedId([
       row['receiving_invoice_number'],
       row['incoming_invoice_number'],
@@ -310,7 +326,10 @@ class _BranchOverviewState extends State<_BranchOverview> {
     final amount = _amount(
       row['total_gross_amount'] ??
           row['gross_amount_after'] ??
-          order?['total_gross_amount'],
+          order?['total_gross_amount'] ??
+          row['total_gross'] ??
+          row['total_amount'] ??
+          row['totalGrossAmount'],
     );
     if (amount != null) invoice.amounts.add(amount);
     final embedded =
@@ -343,7 +362,7 @@ class _BranchOverviewState extends State<_BranchOverview> {
             'linked_branch_id': route.toId,
           },
           branchSites,
-          refs ?? widget.branches,
+          transferRefs,
         );
         if (childRoute != route) continue;
       }
@@ -358,50 +377,64 @@ class _BranchOverviewState extends State<_BranchOverview> {
     if (orderHeader) invoice.useOrderLines(items);
   }
 
+  bool _validReceiptLine(
+    _Row line,
+    _TransferInvoice transfer,
+    String receiptId,
+  ) {
+    final sender = _receiptSourceBranch(line);
+    final source = _receiptSourceOrder(line);
+    if (_conflictingReceipt(line) ||
+        sender != null && sender != transfer.from ||
+        source != null &&
+            transfer.orderId != null &&
+            source != transfer.orderId)
+      return false;
+    return _lineBelongsToInvoice(
+      {'in_invoice_id': receiptId, ..._receiptOwner(line)},
+      transfer.to!,
+      receiptId,
+      outgoing: false,
+      refs: widget.branches,
+    );
+  }
+
   Future<void> hydrate(_TransferInvoice transfer) async {
     if (!transfer.canLoad) return;
     transfer.checkedDetails = true;
-    if (transfer.orderId != null && transfer.from != null)
+    if (transfer.orderId != null &&
+        transfer.from != null &&
+        !recoveredOrders.remove((transfer.from!, transfer.orderId!))) {
       await loadOrder(transfer);
-    final receipt = transfer.receiptIds.singleOrNull;
-    final branch = transfer.to;
-    if (transfer._orderLines.isNotEmpty || receipt == null || branch == null)
-      return;
-    try {
-      // Only a receiving invoice explicitly linked to this transfer qualifies.
-      final lines = await _invoiceLines(
-        widget.api,
-        branch,
-        receipt,
-        refs: widget.branches,
-      );
-      final received = <_Row>[];
-      for (final line in lines) {
-        final sender = _receiptSourceBranch(line);
-        if (_conflictingReceipt(line) ||
-            sender != null && sender != transfer.from)
-          continue;
-        final source = _receiptSourceOrder(line);
-        if (source != null &&
-            transfer.orderId != null &&
-            source != transfer.orderId)
-          continue;
-        final number = _receivingNumber(line);
-        if (number.isNotEmpty) transfer.receipts.add(number);
-        if (_transferProduct({
-              ...line,
-              'quantity':
-                  line['first_quantity'] ??
-                  line['received_quantity'] ??
-                  line['quantity'],
-            })
-            case final product?)
-          received.add(product);
-      }
-      transfer.useOrderLines(received);
-    } on Exception {
-      // Unknown products and quantities stay unavailable.
     }
+    final branch = transfer.to;
+    if (!mounted || branch == null || transfer.receiptIds.isEmpty) return;
+    final received = <_Row>[];
+    for (final receipt in transfer.receiptIds) {
+      if (!mounted) return;
+      final preview = transfer.receiptPreviews[receipt] ?? const <_Row>[];
+      final items = <_Row>[];
+      try {
+        final lines = await _invoiceLines(
+          widget.api,
+          branch,
+          receipt,
+          refs: widget.branches,
+          transferFrom: transfer.from,
+          transferOrder: transfer.orderId,
+          onPartial: () => transfer.partial = true,
+        );
+        for (final line in lines) {
+          final number = _receivingNumber(line);
+          if (number.isNotEmpty) transfer.receipts.add(number);
+          if (_transferProduct(line) case final product?) items.add(product);
+        }
+      } on Exception {
+        if (transfer.lines.isEmpty && preview.isEmpty) transfer.partial = true;
+      }
+      received.addAll(_TransferInvoice._mergeLines(items, preview));
+    }
+    transfer.useReceiptLines(received);
   }
 
   Future<void> loadOrder(_TransferInvoice transfer) async {
@@ -411,8 +444,12 @@ class _BranchOverviewState extends State<_BranchOverview> {
         transfer.from!,
         transfer.orderId!,
         refs: widget.branches,
+        verifiedHeader: true,
       );
-      if (_inactiveTransfer(order)) return;
+      if (_inactiveTransfer(order)) {
+        transfers.removeWhere((_, invoice) => identical(invoice, transfer));
+        return;
+      }
       final target = _linkedId([
         order['receiving_branch_id'],
         order['destination_branch_id'],
@@ -420,10 +457,10 @@ class _BranchOverviewState extends State<_BranchOverview> {
         order['receivingBranchId'],
       ]);
       if (target != null && target != transfer.to) return;
-      final number = _invoiceNumber(order, header: true);
+      final number = _outgoingNumber(order);
       if (number.isNotEmpty &&
-          transfer.numbers.isNotEmpty &&
-          !transfer.numbers.contains(number))
+          transfer.orderNumber != null &&
+          transfer.orderNumber != number)
         return;
       addTransfer({
         ...order,
@@ -437,6 +474,51 @@ class _BranchOverviewState extends State<_BranchOverview> {
     }
   }
 
+  // A receiving record may identify only its source order. If that order
+  // was omitted from the list, use its POS detail to verify the sender.
+  Future<int> recoverSenders(List<_Row> orders, List<_Row> receipts) async {
+    final listed = {
+      for (final order in orders) _documentId(order, outgoing: true),
+    };
+    final missing = {
+      for (final row in receipts)
+        if (!_inactiveTransfer(row) &&
+            !_conflictingReceipt(row) &&
+            _receiptSourceBranch(row) == null &&
+            _receiptSenderByName(row, branchSites) == null)
+          if (_receiptSourceOrder(row) case final id? when !listed.contains(id))
+            id,
+    }.toList();
+    int unavailable = 0;
+    Future<void> recover(String id) async {
+      try {
+        final detail = await widget.api.orderDetails(id);
+        final ids = _sourceValues([
+          detail['id'],
+          detail['order_id'],
+          detail['orderId'],
+        ]);
+        if (ids.length != 1 || ids.single != id) {
+          unavailable++;
+          return;
+        }
+        final source = branchSites.keys
+            .where((branch) => _atBranch(detail, branch, refs: widget.branches))
+            .singleOrNull;
+        if (source == null) return;
+        orders.add({...detail, 'branch_id': source, 'id': id});
+        recoveredOrders.add((source, id));
+      } on Exception {
+        unavailable++;
+      }
+    }
+
+    for (var i = 0; mounted && i < missing.length; i += 4) {
+      await Future.wait(missing.skip(i).take(4).map(recover));
+    }
+    return unavailable;
+  }
+
   Future<void> loadTransfers() async {
     if (loadingTransfers) return;
     setState(() {
@@ -445,29 +527,89 @@ class _BranchOverviewState extends State<_BranchOverview> {
       transferWarning = null;
       transferLoaded = false;
       transfers.clear();
+      sourceCounts.clear();
+      recoveredOrders.clear();
       remainingDetails = 0;
     });
     try {
       if (!_sites.every(branchSites.containsValue))
         throw const FormatException('Хоёр салбарын эрх шаардлагатай.');
-      var reportAvailable = false;
-      var missing = 0;
-      var report = <_Row>[], branchInfo = <_Row>[];
+      var reportAvailable = false, partialReport = false;
+      var report = <_Row>[], branchInfo = <_Row>[], buyers = <_Row>[];
       final orders = <_Row>[], receipts = <_Row>[];
-
+      // The POS uses the account's combined document list. Fetch it at
+      // most once per type if branch pages are interrupted or both empty.
+      final interrupted = <(String, bool)>{};
       Future<void> documents(String branch, bool outgoing) async {
+        var incomplete = false;
+        final docs = <_Row>[];
         try {
-          final docs = await _branchDocuments(
-            widget.api,
-            branch,
-            widget.branches,
-            outgoing: outgoing,
-            fillMissing: false,
-            comparison: true,
+          docs.addAll(
+            await _branchDocuments(
+              widget.api,
+              branch,
+              widget.branches,
+              outgoing: outgoing,
+              fillMissing: false,
+              comparison: true,
+              onPartial: () => incomplete = true,
+            ),
           );
-          (outgoing ? orders : receipts).addAll(docs);
         } on Exception {
-          missing++;
+          incomplete = true;
+        }
+        if (incomplete) interrupted.add((branch, outgoing));
+        (outgoing ? orders : receipts).addAll(docs);
+      }
+
+      Future<void> supplement(bool outgoing) async {
+        final docs = outgoing ? orders : receipts;
+        if (docs.isNotEmpty && !interrupted.any((key) => key.$2 == outgoing))
+          return;
+        final route = outgoing ? '/order/list' : '/in-invoice/list';
+        try {
+          final body = await widget.api.get(
+            '$route?no_paginate=1&sort=-created_at,-id',
+            allowPartial: true,
+          );
+          if (body['partial'] == true) {
+            for (final branch in branchSites.keys) {
+              interrupted.add((branch, outgoing));
+            }
+          }
+          final known = {
+            for (final doc in docs)
+              (
+                doc['branch_id'].toString(),
+                _documentId(doc, outgoing: outgoing),
+              ),
+          };
+          // The shared list can fill gaps in either direction. Require
+          // each row to establish its own branch without an envelope.
+          for (final branch in branchSites.keys) {
+            if (!_matchesBranch(
+              body,
+              branch,
+              refs: widget.branches,
+              allowUnscoped: true,
+            ))
+              continue;
+            final rows = await _branchDocuments(
+              widget.api,
+              branch,
+              widget.branches,
+              outgoing: outgoing,
+              fillMissing: false,
+              comparison: true,
+              response: {'data': body['data']},
+            );
+            for (final row in rows) {
+              final id = _documentId(row, outgoing: outgoing);
+              if (id.isNotEmpty && known.add((branch, id))) docs.add(row);
+            }
+          }
+        } on Exception {
+          // Keep the verified portion of the original list.
         }
       }
 
@@ -478,7 +620,9 @@ class _BranchOverviewState extends State<_BranchOverview> {
           try {
             final data = await widget.api.get(
               '/order/internal-transfer/list?no_paginate=1',
+              allowPartial: true,
             );
+            partialReport = data['partial'] == true;
             report = _asMapList(data);
             reportAvailable = data['data'] is List;
           } on Exception {
@@ -494,12 +638,35 @@ class _BranchOverviewState extends State<_BranchOverview> {
             /* Optional company identity enrichment. */
           }
         }(),
+        () async {
+          try {
+            buyers = _asMapList(await widget.api.get('/company/ref'));
+          } on Exception {
+            // Exact branch names and direct receipt links remain usable.
+          }
+        }(),
         for (final id in branchSites.keys) ...[
           documents(id, true),
           documents(id, false),
         ],
       ]);
       if (!mounted) return;
+      await Future.wait([supplement(true), supplement(false)]);
+      if (!mounted) return;
+      final unavailable = await recoverSenders(orders, receipts);
+      if (!mounted) return;
+      final missing = interrupted.length;
+      if (unavailable > 0) sourceCounts['Илгээгч тодорхойгүй'] = '$unavailable';
+      for (final branch in branchSites.keys) {
+        for (final outgoing in [true, false]) {
+          final docs = outgoing ? orders : receipts;
+          final count = docs.where((row) => row['branch_id'] == branch).length;
+          final name =
+              '${branchSites[branch]} · ${outgoing ? 'Зарлага' : 'Орлого'}';
+          sourceCounts[name] =
+              '$count${interrupted.contains((branch, outgoing)) ? ' · дутуу' : ''}';
+        }
+      }
       final refs = [
         for (final b in widget.branches)
           {
@@ -515,26 +682,39 @@ class _BranchOverviewState extends State<_BranchOverview> {
             ...b,
           },
       ];
-      final sources = _TransferSources(branchSites, refs)
+      sourceCounts['Шилжүүлгийн тайлан'] = !reportAvailable
+          ? 'Ирээгүй'
+          : '${report.length}${partialReport ? ' · дутуу' : ''}';
+      transferRefs = _withTransferBuyers(refs, buyers);
+      final sources = _TransferSources(branchSites, transferRefs)
         ..collect(orders, receipts);
       for (final row in orders) {
         if (sources.linkedOrder(row) case final header?) {
-          addTransfer(header, orderHeader: true, refs: refs);
+          addTransfer(
+            header,
+            orderHeader: true,
+            linked:
+                sources.linkedReceipts[(
+                  row['branch_id'].toString(),
+                  _documentId(row, outgoing: true),
+                )] ??
+                const [],
+          );
         }
       }
       for (final row in receipts) {
         if (sources.receiptOnly(row) case final header?)
-          addTransfer(header, refs: refs);
+          addTransfer(header, linked: [row]);
       }
       for (final row in report) {
-        if (sources.report(row) case final item?) addTransfer(item, refs: refs);
+        if (sources.report(row) case final item?) addTransfer(item);
       }
       if (!reportAvailable &&
           missing == branchSites.length * 2 &&
           transfers.isEmpty) {
         throw const FormatException('Шилжүүлгийн жагсаалтыг татаж чадсангүй.');
       }
-      if (missing > 0) {
+      if (missing > 0 || partialReport || unavailable > 0) {
         transferWarning = 'Зарим салбарын баримт ирээгүй тул жагсаалт дутуу байж болно. Шинэчилж дахин шалгана уу.';
       } else if (!reportAvailable) {
         transferWarning = 'Шилжүүлгийн тайлан ирээгүй тул холбогдсон орлого, зарлагыг харуулав.';
@@ -721,6 +901,39 @@ class _BranchOverviewState extends State<_BranchOverview> {
     );
   }
 
+  void showSources() {
+    final names = sourceCounts.keys.toList()..sort();
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Ачаалсан баримтууд'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Салбар бүрийн бүх баримтын тоо. Шилжүүлэгт зөвхөн хоёр салбарын хооронд холбогдсон баримт орно.',
+              ),
+              const SizedBox(height: 12),
+              for (final name in names)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text('$name · ${sourceCounts[name]}'),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Хаах'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget transferResults() {
     if (transferError != null)
       return Center(child: Text(transferError!, textAlign: TextAlign.center));
@@ -748,7 +961,7 @@ class _BranchOverviewState extends State<_BranchOverview> {
       if (terms.isNotEmpty &&
           !matches(_joinFields([t.search, ...t.lines.map(describe)])))
         continue;
-      if (t.lines.isEmpty) incomplete++;
+      if (t.lines.isEmpty || t.partial) incomplete++;
       invoices.add(t);
       for (final r in t.lines) {
         if (!showProducts ||
@@ -758,9 +971,7 @@ class _BranchOverviewState extends State<_BranchOverview> {
       }
     }
     final n = showProducts ? lines.length : invoices.length;
-    final missing = showProducts
-        ? incomplete > 0
-        : invoices.any((t) => t.lines.isEmpty);
+    final missing = incomplete > 0;
     final qty = missing
         ? null
         : _completeSum(lines.map((e) => _amount(e.$2['quantity'])));
@@ -776,19 +987,31 @@ class _BranchOverviewState extends State<_BranchOverview> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                _joinFields([
-                  direction,
-                  '${showProducts ? lines.map((e) => e.$1).toSet().length : invoices.length} нэхэмжлэх',
-                  '${lines.length} мөр',
-                  if (qty != null) '${_stockText(qty)} ш',
-                  if (amount != null) _mnt(amount),
-                ]),
-                style: const TextStyle(
-                  color: aquaGlow,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _joinFields([
+                        direction,
+                        '${showProducts ? lines.map((e) => e.$1).toSet().length : invoices.length} нэхэмжлэх',
+                        '${lines.length} мөр',
+                        if (qty != null) '${_stockText(qty)} ш',
+                        if (amount != null) _mnt(amount),
+                      ]),
+                      style: const TextStyle(
+                        color: aquaGlow,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Эх сурвалж харах',
+                    icon: const Icon(Icons.info_outline, size: 18),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: showSources,
+                  ),
+                ],
               ),
               if (transferWarning != null)
                 Text(

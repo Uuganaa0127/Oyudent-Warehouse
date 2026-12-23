@@ -92,22 +92,29 @@ Future<List<_Row>> _branchDocuments(
   bool outgoing = false,
   bool fillMissing = true,
   bool comparison = false,
+  VoidCallback? onPartial,
+  _Row? response,
 }) async {
   if (branch.isEmpty) throw const FormatException('Салбар сонгоно уу.');
   final route = outgoing ? '/order/list' : '/in-invoice/list';
-  final body = await api.get(
-    '$route?no_paginate=1&sort=-created_at,-id&branch_id=${Uri.encodeQueryComponent(branch)}',
-  );
-  if (!_matchesBranch(body, branch, refs: refs, allowUnscoped: true)) return [];
+  final body =
+      response ??
+      await api.get(
+        '$route?no_paginate=1&sort=-created_at,-id&branch_id=${Uri.encodeQueryComponent(branch)}',
+        allowPartial: onPartial != null,
+      );
+  if (body['partial'] == true || body['data'] is! List) onPartial?.call();
+  if (!_matchesBranch(body, branch, refs: refs, allowUnscoped: true)) {
+    onPartial?.call();
+    return [];
+  }
   final scoped = _atBranch(body, branch, refs: refs);
   final documents = <_Row>[];
   for (final doc in _asMapList(body)) {
     // On incoming transfer receipts the embedded order belongs to the
     // sending branch. Check receipt ownership independently of that order.
-    if (comparison && !outgoing && _conflictingReceipt(doc)) continue;
-    final owner = comparison && !outgoing && _receiptSourceOrder(doc) != null
-        ? (Map<String, dynamic>.from(doc)..remove('order'))
-        : doc;
+    if (!outgoing && _conflictingReceipt(doc)) continue;
+    final owner = !outgoing ? _receiptOwner(doc) : doc;
     final explicit = comparison
         ? _linkedId(
             outgoing
@@ -129,12 +136,17 @@ Future<List<_Row>> _branchDocuments(
       branch,
       refs: refs,
       allowUnscoped: scoped || explicit == branch,
-    ))
+    )) {
+      if (!scoped &&
+          explicit == null &&
+          _matchesBranch(owner, branch, refs: refs, allowUnscoped: true)) {
+        // An unmarked row from a mixed list cannot inherit the query branch.
+        onPartial?.call();
+      }
       continue;
+    }
     final id = _documentId(doc, outgoing: outgoing);
-    final number = comparison && !outgoing
-        ? _receivingNumber(doc)
-        : _invoiceNumber(doc, header: true);
+    final number = outgoing ? _outgoingNumber(doc) : _receivingNumber(doc);
     documents.add({
       ...doc,
       'branch_id': branch,

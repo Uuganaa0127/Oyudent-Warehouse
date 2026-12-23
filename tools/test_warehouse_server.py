@@ -1,10 +1,39 @@
+import http.client
 import json
+import threading
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 import warehouse_server as server
+
+
+class TransferCustomers(unittest.TestCase):
+    def test_only_authenticated_reference_read_is_forwarded(self):
+        with server.ThreadingHTTPServer(("127.0.0.1", 0), server.Warehouse) as host, \
+                patch.object(server, "upstream", return_value=(200, b'{"data":[]}')) as upstream:
+            worker = threading.Thread(target=host.serve_forever, daemon=True)
+            worker.start()
+            try:
+                for method, path, signed_in, status in [
+                    ("GET", "company/ref", False, 403),
+                    ("GET", "company/ref", True, 200),
+                    ("GET", "company/list", True, 404),
+                    ("POST", "company/ref", True, 404),
+                    ("DELETE", "company/ref", True, 404),
+                ]:
+                    headers = {"Authorization": "Bearer fixture"} if signed_in else {}
+                    connection = http.client.HTTPConnection("127.0.0.1", host.server_port, timeout=5)
+                    try:
+                        connection.request(method, "/warehouse-api/" + path, headers=headers)
+                        self.assertEqual(connection.getresponse().status, status)
+                    finally:
+                        connection.close()
+                upstream.assert_called_once_with("/company/ref", "Bearer fixture", "GET", None, "application/json")
+            finally:
+                host.shutdown()
+                worker.join()
 
 
 class CountReports(unittest.TestCase):

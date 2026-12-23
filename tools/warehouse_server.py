@@ -214,7 +214,10 @@ class Warehouse(SimpleHTTPRequestHandler):
                         raise ValueError()
                 result = reports(uid,branch,rows,query.get("id",[None])[0])
                 return self.respond(200,{"status":"success","data":result})
-            if path.split("/")[0] not in {"admin-user","branch","in-invoice","order","partner","product","ref-data","warehouse"}:
+            # The comparison uses the same billing customer reference as POS.
+            # Only forward this read, with the usual authenticated session.
+            buyer_reference = path == "company/ref" and self.command == "GET"
+            if not buyer_reference and path.split("/")[0] not in {"admin-user","branch","in-invoice","order","partner","product","ref-data","warehouse"}:
                 return self.send_error(404)
             if path.startswith("admin-user/") and path not in {"admin-user/login","admin-user/info"}:
                 return self.send_error(404)

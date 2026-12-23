@@ -11,6 +11,7 @@ class _Api extends OyudentApi {
     String path, {
     String stage = '',
     Duration limit = Duration.zero,
+    bool allowPartial = false,
   }) async {
     expect(path, '/warehouse/locations?branch_id=branch');
     return {
